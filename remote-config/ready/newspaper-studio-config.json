@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "branding": {
+    "newspaperName": "روزنامہ نگراں",
+    "tagline": "عوام کی آواز",
+    "publisher": "Nigraan TV",
+    "website": "nigraantv.xyz"
+  },
+  "texts": {
+    "homeSubtitle": "Professional Newspaper Publishing Made Easy"
+  },
+  "announcement": {"text": "", "url": ""},
+  "templates": [
+    {
+      "name": "Remote Front Page",
+      "description": "Server se aya template, bina build badal sakta hai.",
+      "columns": 6, "a3": true, "landscape": false,
+      "masthead": "روزنامہ نگراں", "banner": "عوام کی آواز",
+      "headline": "عوامی مسائل کے حل کے لیے بڑے فیصلے کا اعلان",
+      "accentValue": 4278190080, "variant": 4, "elements": []
+    }
+  ],
+  "headlineStyles": [
+    {
+      "name": "Remote Super Lead", "fontFamily": "Noto Nastaliq Urdu",
+      "fontSize": 72, "fontWeight": 800, "colorValue": 4278190080,
+      "backgroundColorValue": null, "lineHeight": 1.5,
+      "letterSpacing": 0, "strokeWidth": 0, "strokeColorValue": 4278190080,
+      "shadowBlur": 2, "shadowDx": 2, "shadowDy": 2,
+      "shadowColorValue": 4287137928, "alignment": "center"
+    },
+    {
+      "name": "Remote Black Bar", "fontFamily": "Noto Nastaliq Urdu",
+      "fontSize": 38, "fontWeight": 800, "colorValue": 4294967295,
+      "backgroundColorValue": 4278190080, "lineHeight": 1.4,
+      "letterSpacing": 0, "strokeWidth": 0, "strokeColorValue": 4278190080,
+      "shadowBlur": 0, "shadowDx": 0, "shadowDy": 0,
+      "shadowColorValue": 4278190080, "alignment": "center"
+    }
+  ],
+  "assets": []
+}
