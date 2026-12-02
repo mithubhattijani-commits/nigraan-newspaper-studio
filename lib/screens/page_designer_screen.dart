@@ -9,6 +9,7 @@ import 'pdf_export_screen.dart';
 import '../models/project.dart';
 import '../services/layout_tools.dart';
 import '../services/text_style_presets.dart';
+import '../services/user_templates.dart';
 
 /// Visual page designer for Nigraan Newspaper Studio.
 ///
@@ -1671,6 +1672,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       appBar: AppBar(
         title: const Text('Page Designer'),
         actions: [
+          IconButton(
+            tooltip: 'Template save karein',
+            onPressed: () => showSaveTemplateDialog(context, _page),
+            icon: const Icon(Icons.bookmark_add_outlined),
+          ),
           IconButton(
             tooltip: 'PDF one-tap',
             onPressed: () => Navigator.push(

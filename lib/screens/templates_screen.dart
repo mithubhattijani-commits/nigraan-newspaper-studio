@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models/project.dart';
 import '../services/remote_config.dart';
+import '../services/user_templates.dart';
 import 'page_designer_screen.dart';
 
 /// Newspaper templates for Nigraan Newspaper Studio.
@@ -231,6 +232,120 @@ const String _bodySentence =
 
 class _TemplatesScreenState extends State<TemplatesScreen> {
   List<_Template> _all = _templates;
+  List<UserTemplate> _mine = [];
+
+  Future<void> _loadMine() async {
+    final mine = await UserTemplateStorage.instance.listTemplates();
+    if (mounted) setState(() => _mine = mine);
+  }
+
+  Future<void> _saveCurrentAsTemplate() async {
+    final saved = await showSaveTemplateDialog(
+      context,
+      _project.pages.first,
+    );
+    if (saved != null) await _loadMine();
+  }
+
+  Future<void> _applyMine(UserTemplate t) async {
+    final page = _project.pages.first;
+    if (page.elements.length > 1) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Apply "${t.name}"?'),
+          content: const Text(
+            'Page 1 ka maujooda layout is template se replace ho jayega. '
+            'Baaki pages waisay hi rahenge.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Apply'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    final fresh = t.freshPage();
+    setState(() {
+      page
+        ..width = fresh.width
+        ..height = fresh.height
+        ..backgroundColorValue = fresh.backgroundColorValue
+        ..elements = fresh.elements
+        ..extra = Map.of(fresh.extra);
+      _project.touch();
+    });
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text('"${t.name}" template lag gaya')));
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => PageDesignerScreen(project: _project),
+        ),
+      );
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _renameMine(UserTemplate t) async {
+    final controller = TextEditingController(text: t.name);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Template ka naam badlein'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: 'Naya naam'),
+          onSubmitted: (v) => Navigator.pop(context, v),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    if (name == null) return;
+    await UserTemplateStorage.instance.rename(t, name);
+    await _loadMine();
+  }
+
+  Future<void> _deleteMine(UserTemplate t) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('"${t.name}" delete karein?'),
+        content: const Text('Ye template hamesha ke liye delete ho jayega.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await UserTemplateStorage.instance.delete(t.id);
+    await _loadMine();
+  }
 
   Future<void> _loadRemote() async {
     await RemoteConfigService.loadCached();
@@ -284,6 +399,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       _project.pages.add(NewspaperPage(id: _newId('page')));
     }
     _loadRemote();
+    _loadMine();
   }
 
   String? get _appliedTemplate {
@@ -1711,27 +1827,144 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Templates')),
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final crossAxisCount = constraints.maxWidth >= 1000
-              ? 3
-              : constraints.maxWidth >= 640
-              ? 2
-              : 1;
-          return GridView.builder(
-            padding: const EdgeInsets.all(16),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: crossAxisCount,
-              crossAxisSpacing: 16,
-              mainAxisSpacing: 16,
-              mainAxisExtent: 400,
+      appBar: AppBar(
+        title: const Text('Templates'),
+        actions: [
+          IconButton(
+            tooltip: 'Current design template save karein',
+            onPressed: _saveCurrentAsTemplate,
+            icon: const Icon(Icons.bookmark_add_outlined),
+          ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'My Templates',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: _saveCurrentAsTemplate,
+                  icon: const Icon(Icons.bookmark_add_outlined),
+                  label: const Text('Save current design'),
+                ),
+              ],
             ),
-            itemCount: _all.length,
-            itemBuilder: (context, index) =>
-                _buildTemplateCard(context, _all[index]),
-          );
-        },
+          ),
+          if (_mine.isEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 4, 16, 10),
+              child: Text(
+                'Abhi koi apna template save nahi. Design bana kar '
+                '"Save current design" dabayein.',
+              ),
+            )
+          else
+            SizedBox(
+              height: 215,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: _mine.length,
+                itemBuilder: (context, index) =>
+                    _buildMyCard(context, _mine[index]),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Text(
+              'Ready Templates',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+          ),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final crossAxisCount = constraints.maxWidth >= 1000
+                    ? 3
+                    : constraints.maxWidth >= 640
+                    ? 2
+                    : 1;
+                return GridView.builder(
+                  padding: const EdgeInsets.all(16),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    mainAxisExtent: 400,
+                  ),
+                  itemCount: _all.length,
+                  itemBuilder: (context, index) =>
+                      _buildTemplateCard(context, _all[index]),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMyCard(BuildContext context, UserTemplate t) {
+    return SizedBox(
+      width: 230,
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.bookmark, size: 18),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      t.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Template options',
+                    onSelected: (v) {
+                      if (v == 'rename') _renameMine(t);
+                      if (v == 'delete') _deleteMine(t);
+                    },
+                    itemBuilder: (context) => const [
+                      PopupMenuItem(value: 'rename', child: Text('Rename')),
+                      PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${t.sizeLabel} • ${t.orientationLabel} • '
+                '${t.elementCount} elements',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const Spacer(),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => _applyMine(t),
+                  icon: const Icon(Icons.auto_awesome_outlined),
+                  label: const Text('Apply template'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
