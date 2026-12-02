@@ -1,0 +1,80 @@
+name: Build Release APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.8'
+          channel: stable
+          cache: true
+      - name: Download bundled OFL Urdu fonts
+        run: |
+          mkdir -p assets/fonts
+          python3 - <<'PY'
+          import re, urllib.request
+          css = urllib.request.urlopen(urllib.request.Request(
+            'https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;700&family=Noto+Naskh+Arabic:wght@400;700&family=Gulzar&display=swap',
+            headers={'User-Agent': ''})).read().decode()
+          blocks = re.findall(r"font-family: '([^']+)';.*?font-weight: (\d+);.*?url\((https://[^)]+\.ttf)\)", css, re.S)
+          names = {
+            ('Gulzar', '400'): 'Gulzar-Regular.ttf',
+            ('Noto Naskh Arabic', '400'): 'NotoNaskhArabic-Regular.ttf',
+            ('Noto Naskh Arabic', '700'): 'NotoNaskhArabic-Bold.ttf',
+            ('Noto Nastaliq Urdu', '400'): 'NotoNastaliqUrdu-Regular.ttf',
+            ('Noto Nastaliq Urdu', '700'): 'NotoNastaliqUrdu-Bold.ttf',
+          }
+          for family, weight, url in blocks:
+              name = names.get((family, weight))
+              if name:
+                  urllib.request.urlretrieve(url, f'assets/fonts/{name}')
+                  print(name)
+          PY
+          ls -lh assets/fonts
+      - name: Restore wrapper jar, local.properties and launcher icons
+        run: |
+          mkdir -p android/gradle/wrapper
+          curl -fsSL -o android/gradle/wrapper/gradle-wrapper.jar https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar
+          echo "flutter.sdk=$FLUTTER_ROOT" > android/local.properties
+          python3 - <<'PYEOF'
+          import struct, zlib, os
+          def png(path, size):
+              os.makedirs(os.path.dirname(path), exist_ok=True)
+              raw = b''.join(b'\x00' + bytes([11,81,54,255])*size for _ in range(size))
+              def chunk(t, d):
+                  c = struct.pack('>I', len(d)) + t + d
+                  return c + struct.pack('>I', zlib.crc32(t+d) & 0xffffffff)
+              data = b'\x89PNG\r\n\x1a\n'
+              data += chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 6, 0, 0, 0))
+              data += chunk(b'IDAT', zlib.compress(raw))
+              data += chunk(b'IEND', b'')
+              open(path,'wb').write(data)
+          for d,size in [('mdpi',48),('hdpi',72),('xhdpi',96),('xxhdpi',144),('xxxhdpi',192)]:
+              path=f'android/app/src/main/res/mipmap-{d}/ic_launcher.png'
+              if not os.path.exists(path): png(path,size)
+          PYEOF
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --release
+      - name: Verify APK version from pubspec
+        run: |
+          VERSION=$(grep '^version:' pubspec.yaml | awk '{print $2}')
+          NAME=${VERSION%%+*}; CODE=${VERSION##*+}
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort | tail -1)
+          "$AAPT" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -E "package:|application-label:" 
+          "$AAPT" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -q "versionCode='$CODE' versionName='$NAME'"
+          "$AAPT" dump badging build/app/outputs/flutter-apk/app-release.apk | grep -q "name='com.nigraantv.newspaperstudio'"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: newspaper-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
