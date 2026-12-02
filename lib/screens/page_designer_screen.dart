@@ -3,11 +3,14 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'pdf_export_screen.dart';
 
 import '../models/project.dart';
 import '../services/layout_tools.dart';
+import '../services/snap_tools.dart';
 import '../services/text_style_presets.dart';
 import '../services/user_templates.dart';
 
@@ -49,6 +52,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   bool _resizing = false;
   bool _dragSnapshotTaken = false;
   int _idCounter = 0;
+  List<String> _customFonts = const [];
+  bool _fontPanelSnapshotTaken = false;
 
   final List<_Snapshot> _undoStack = [];
   final List<_Snapshot> _redoStack = [];
@@ -99,8 +104,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     _pageIndex = widget.initialPageIndex.clamp(0, _project.pages.length - 1);
     _ensureMasthead(_page, seedIfEmpty: true);
     CustomFontService.loadAll()
-        .then((_) {
-          if (mounted) setState(() {});
+        .then((_) => CustomFontService.families())
+        .then((families) {
+          if (mounted) setState(() => _customFonts = families);
         })
         .catchError((_) {});
   }
@@ -599,14 +605,111 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           fontSize: 22,
         );
     }
-    element.x = element.x.clamp(0, math.max(0, page.width - element.width));
-    element.y = element.y.clamp(0, math.max(0, page.height - element.height));
+    _snapAndClamp(element);
     setState(() {
       _pushUndo();
       page.elements.add(element);
       _selectedId = element.id;
       _project.touch();
     });
+  }
+
+  // ---- photo import (gallery / camera, direct in designer) -----------
+
+  Future<String> _copyPhotoToAppStorage(String sourcePath) async {
+    final docs = await getApplicationDocumentsDirectory();
+    final dir = Directory('${docs.path}/photos');
+    await dir.create(recursive: true);
+    if (sourcePath.startsWith('${dir.path}/')) return sourcePath;
+    final dot = sourcePath.lastIndexOf('.');
+    final ext = dot >= 0 ? sourcePath.substring(dot).toLowerCase() : '.jpg';
+    final dest =
+        '${dir.path}/photo-${DateTime.now().microsecondsSinceEpoch}$ext';
+    await File(sourcePath).copy(dest);
+    return dest;
+  }
+
+  /// Gallery/Camera sheet. With [replace] the selected image box gets
+  /// the new photo; otherwise a new image box is added to the page.
+  Future<void> _pickPhoto({bool replace = false}) async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Gallery se photo'),
+              onTap: () => Navigator.pop(context, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Camera se photo'),
+              onTap: () => Navigator.pop(context, ImageSource.camera),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (source == null || !mounted) return;
+    try {
+      final file = await ImagePicker().pickImage(source: source);
+      if (file == null || !mounted) return;
+      final path = await _copyPhotoToAppStorage(file.path);
+      if (!mounted) return;
+      final page = _page;
+      final target = replace ? _selected : null;
+      setState(() {
+        _pushUndo();
+        if (target != null && target.type == 'image') {
+          target.imagePath = path;
+          if (target.text == 'Photo') target.text = '';
+          _selectedId = target.id;
+        } else {
+          final contentW = page.width - _margin * 2;
+          final cascade = (page.elements.length % 6) * 28.0;
+          final element = PageElement(
+            id: _newId('image'),
+            type: 'image',
+            x: _margin + cascade,
+            y: 300 + cascade,
+            width: contentW * 0.45,
+            height: 260,
+            alignment: 'center',
+            textDirection: 'ltr',
+            imagePath: path,
+          );
+          _snapAndClamp(element);
+          page.elements.add(element);
+          _selectedId = element.id;
+        }
+        _project.touch();
+      });
+    } catch (e) {
+      _snack('Photo pick nahi ho saki: $e');
+    }
+  }
+
+  /// Magnetic snap to column lines/margins + safe-border clamp.
+  void _snapAndClamp(PageElement e) {
+    final guides = columnGuides(
+      pageWidth: _page.width,
+      margin: _margin,
+      columns: _columns,
+    );
+    e.x = snapBoxX(x: e.x, width: e.width, guides: guides);
+    final p = clampInsideSafeBorder(
+      x: e.x,
+      y: e.y,
+      width: e.width,
+      height: e.height,
+      pageWidth: _page.width,
+      pageHeight: _page.height,
+      margin: _margin,
+    );
+    e.x = p.x;
+    e.y = p.y;
   }
 
   bool _isLocked(PageElement e) => e.extra['locked'] == true;
@@ -633,8 +736,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     dup.extra.remove('linkOrder');
     dup.extra.remove('wrap');
     dup.extra.remove('wrapPartnerId');
-    dup.x = (e.x + 28).clamp(0, math.max(0, _page.width - dup.width));
-    dup.y = (e.y + 28).clamp(0, math.max(0, _page.height - dup.height));
+    dup.x = e.x + 28;
+    dup.y = e.y + 28;
+    _snapAndClamp(dup);
     setState(() {
       _pushUndo();
       _page.elements.add(dup);
@@ -1710,6 +1814,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               child: _buildCanvasArea(context),
             ),
           ),
+          _buildFontPanel(context, selected),
           _buildBottomBar(context, selected),
         ],
       ),
@@ -1834,7 +1939,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           ),
           const SizedBox(width: 8),
           FilledButton.tonalIcon(
-            onPressed: () => _addElement('image'),
+            onPressed: () => _pickPhoto(),
             icon: const Icon(Icons.image_outlined),
             label: const Text('Image'),
           ),
@@ -1942,6 +2047,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 active: selected != null && shapeOf(selected) != 'rect',
               ),
               chip(
+                'Photo badlein',
+                Icons.photo_library_outlined,
+                selected != null && selected.type == 'image' && !locked
+                    ? () => _pickPhoto(replace: true)
+                    : null,
+              ),
+              chip(
                 'Border',
                 Icons.border_all_outlined,
                 selected != null && selected.type != 'line' && !locked
@@ -1998,6 +2110,170 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             ),
           ),
       ],
+    );
+  }
+
+  /// Selected text box ka direct font panel (InPage character panel):
+  /// size, font, colour, alignment, line height, bold.
+  Widget _buildFontPanel(BuildContext context, PageElement? selected) {
+    const textTypes = {'text', 'headline', 'banner', 'masthead', 'table'};
+    if (selected == null ||
+        !textTypes.contains(selected.type) ||
+        _isLocked(selected)) {
+      return const SizedBox.shrink();
+    }
+    final e = selected;
+    void mutate(void Function() change, {bool snapshot = true}) {
+      setState(() {
+        if (snapshot) _pushUndo();
+        change();
+        _project.touch();
+      });
+    }
+
+    const fonts = ['Noto Nastaliq Urdu', 'Gulzar', 'Noto Naskh Arabic'];
+    final allFonts = [...fonts, ..._customFonts];
+    const colours = <int>[
+      0xFF000000,
+      0xFFB71C1C,
+      0xFF14532D,
+      0xFF1D4ED8,
+      0xFFFFFFFF,
+      0xFFB45309,
+      0xFF6D28D9,
+      0xFF374151,
+    ];
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  const Icon(Icons.text_fields, size: 18),
+                  const SizedBox(width: 6),
+                  Text('Size ${e.fontSize.round()}'),
+                  IconButton(
+                    tooltip: 'Size chhota',
+                    icon: const Icon(Icons.remove_circle_outline),
+                    onPressed: () => mutate(
+                      () => e.fontSize = (e.fontSize - 2).clamp(8, 120),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 130,
+                    child: Slider(
+                      value: e.fontSize.clamp(8, 96),
+                      min: 8,
+                      max: 96,
+                      onChangeStart: (_) {
+                        if (!_fontPanelSnapshotTaken) {
+                          _pushUndo();
+                          _fontPanelSnapshotTaken = true;
+                        }
+                      },
+                      onChanged: (v) =>
+                          mutate(() => e.fontSize = v, snapshot: false),
+                      onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Size bara',
+                    icon: const Icon(Icons.add_circle_outline),
+                    onPressed: () => mutate(
+                      () => e.fontSize = (e.fontSize + 2).clamp(8, 120),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  DropdownButton<String>(
+                    value: allFonts.contains(e.fontFamily)
+                        ? e.fontFamily
+                        : fonts.first,
+                    items: [
+                      for (final f in allFonts)
+                        DropdownMenuItem(value: f, child: Text(f)),
+                    ],
+                    onChanged: (f) {
+                      if (f != null) mutate(() => e.fontFamily = f);
+                    },
+                  ),
+                  const SizedBox(width: 8),
+                  FilterChip(
+                    label: const Text('Bold'),
+                    selected: e.fontWeight >= 700,
+                    onSelected: (on) =>
+                        mutate(() => e.fontWeight = on ? 800 : 400),
+                  ),
+                ],
+              ),
+            ),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final (align, icon) in const [
+                    ('right', Icons.format_align_right),
+                    ('center', Icons.format_align_center),
+                    ('left', Icons.format_align_left),
+                    ('justify', Icons.format_align_justify),
+                  ])
+                    IconButton(
+                      tooltip: align,
+                      isSelected: e.alignment == align,
+                      icon: Icon(icon),
+                      onPressed: () => mutate(() => e.alignment = align),
+                    ),
+                  const SizedBox(width: 8),
+                  const Text('Line'),
+                  SizedBox(
+                    width: 110,
+                    child: Slider(
+                      value: e.lineHeight.clamp(1.0, 2.6),
+                      min: 1.0,
+                      max: 2.6,
+                      onChangeStart: (_) {
+                        if (!_fontPanelSnapshotTaken) {
+                          _pushUndo();
+                          _fontPanelSnapshotTaken = true;
+                        }
+                      },
+                      onChanged: (v) =>
+                          mutate(() => e.lineHeight = v, snapshot: false),
+                      onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  for (final c in colours)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InkWell(
+                        onTap: () => mutate(() => e.colorValue = c),
+                        child: Container(
+                          width: 26,
+                          height: 26,
+                          decoration: BoxDecoration(
+                            color: Color(c),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: e.colorValue == c
+                                  ? Theme.of(context).colorScheme.primary
+                                  : Colors.grey,
+                              width: e.colorValue == c ? 3 : 1,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -2220,23 +2496,35 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             _dragSnapshotTaken = true;
           }
           setState(() {
-            e.x = (e.x + event.delta.dx / scale).clamp(
-              0,
-              math.max(0, _page.width - e.width),
+            final p = clampInsideSafeBorder(
+              x: e.x + event.delta.dx / scale,
+              y: e.y + event.delta.dy / scale,
+              width: e.width,
+              height: e.height,
+              pageWidth: _page.width,
+              pageHeight: _page.height,
+              margin: _margin,
             );
-            e.y = (e.y + event.delta.dy / scale).clamp(
-              0,
-              math.max(0, _page.height - e.height),
-            );
+            e.x = p.x;
+            e.y = p.y;
           });
         },
         onPointerUp: (_) => setState(() {
           _interacting = false;
-          if (_dragSnapshotTaken) _project.touch();
+          if (!locked && _dragSnapshotTaken) {
+            // Chhorne par box khud column line/margin mein fit ho jata hai.
+            _snapAndClamp(e);
+            _project.touch();
+          }
         }),
         onPointerCancel: (_) => setState(() => _interacting = false),
         child: GestureDetector(
-          onDoubleTap: locked ? null : _editSelectedText,
+          onDoubleTap: locked
+              ? null
+              : (e.type == 'image' &&
+                        (e.imagePath == null || e.imagePath!.isEmpty)
+                    ? () => _pickPhoto(replace: true)
+                    : _editSelectedText),
           child: Transform.rotate(
             angle: e.rotation * math.pi / 180,
             child: Stack(
@@ -2276,15 +2564,26 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                           final minH = e.type == 'line' ? 3.0 : 24.0;
                           e.width = (e.width + event.delta.dx / scale).clamp(
                             40,
-                            _page.width - e.x,
+                            math.max(40, _page.width - _margin - e.x),
                           );
                           e.height = (e.height + event.delta.dy / scale).clamp(
                             minH,
-                            _page.height - e.y,
+                            math.max(minH, _page.height - _margin - e.y),
                           );
                         });
                       },
                       onPointerUp: (_) {
+                        // Resize chhorne par width column span par snap.
+                        e.width = snapBoxWidth(
+                          x: e.x,
+                          width: e.width,
+                          guides: columnGuides(
+                            pageWidth: _page.width,
+                            margin: _margin,
+                            columns: _columns,
+                          ),
+                        );
+                        _snapAndClamp(e);
                         _project.touch();
                         setState(() {
                           _resizing = false;
@@ -2540,20 +2839,19 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                     size: math.max(18, 64 * scale),
                     color: const Color(0xFF5B6577),
                   ),
-                  if (e.text.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: Text(
-                        e.text,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: math.max(8, 17 * scale),
-                          color: const Color(0xFF5B6577),
-                        ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text(
+                      e.text.isEmpty ? 'Photo lagayein' : e.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: math.max(8, 17 * scale),
+                        color: const Color(0xFF5B6577),
                       ),
                     ),
+                  ),
                 ],
               )
             : Stack(
