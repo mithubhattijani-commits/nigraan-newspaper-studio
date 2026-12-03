@@ -22,9 +22,9 @@ void main() {
   testWidgets('home par 3 bare numbered steps samne hain', (tester) async {
     await _pumpHome(tester);
 
-    expect(find.text('1. Khabar likhein / paste karein'), findsOneWidget);
-    expect(find.text('2. Photo lagayein'), findsOneWidget);
-    expect(find.text('3. Page banayein / PDF'), findsOneWidget);
+    expect(find.text('Khabar likhein / paste karein'), findsOneWidget);
+    expect(find.text('Photo lagayein'), findsOneWidget);
+    expect(find.text('Page banayein / PDF'), findsOneWidget);
 
     // Step 1 ke andar Urdu Composing ka chhota option,
     // Step 3 ke andar seedha PDF ka wazeh rasta.
@@ -57,8 +57,7 @@ void main() {
       'Auto Layout / Design',
       'Page Manager',
       'New Newspaper',
-      'Open',
-      'My Projects',
+      'My Projects / Open',
       'Settings',
     ]) {
       await tester.scrollUntilVisible(

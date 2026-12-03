@@ -176,6 +176,32 @@ class _HomeScreenState extends State<HomeScreen> {
     await _openModule((proj) => PageManagerScreen(project: proj));
   }
 
+  Future<void> _deleteProject(NewspaperProject p) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete project?'),
+        content: Text('"${p.title}" hamesha ke liye delete ho jayega.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await ProjectStorage.instance.delete(p.id);
+    } catch (_) {}
+    if (_current?.id == p.id) _current = null;
+    await _reload();
+  }
+
   Future<void> _openProjects() async {
     try {
       await _openProjectsInner();
@@ -211,8 +237,56 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Ek bara numbered step card. [smallLabel] ho to card ke andar
-  /// ek chhota doosra rasta bhi dikhta hai (masalan Urdu Composing).
+  // Jaani Studio style: dark green + gold, bare rounded cards,
+  // saaf spacing, bare tap targets.
+  static const _green = Color(0xFF0B5136);
+  static const _greenDeep = Color(0xFF06301F);
+  static const _gold = Color(0xFFC9A227);
+
+  Widget _sectionHeader(String title, String subtitle) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 5,
+              height: 24,
+              decoration: BoxDecoration(
+                color: _gold,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 15),
+          child: Text(
+            subtitle,
+            style: TextStyle(
+              fontSize: 14,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Ek bara numbered step card. Suggested step dark green + gold
+  /// highlight mein hai taake agla kaam foran nazar aye.
+  /// [smallLabel] ho to card ke andar ek chhota doosra rasta bhi hai.
   Widget _stepCard({
     required int step,
     required IconData icon,
@@ -226,42 +300,42 @@ class _HomeScreenState extends State<HomeScreen> {
     final scheme = Theme.of(context).colorScheme;
     final suggested = _suggestedStep == step;
     final done = _doneSteps.contains(step);
-    return Card(
-      color: suggested ? scheme.primaryContainer : null,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: suggested ? scheme.primary : scheme.outlineVariant,
-          width: suggested ? 2.5 : 1,
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
-              child: Row(
+    final fg = suggested ? Colors.white : scheme.onSurface;
+    final fgSoft = suggested
+        ? Colors.white.withValues(alpha: 0.85)
+        : scheme.onSurfaceVariant;
+    return Material(
+      color: suggested ? _green : scheme.surfaceContainerLowest,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(
+              color: suggested ? _gold : scheme.outlineVariant,
+              width: suggested ? 2 : 1,
+            ),
+          ),
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: suggested || done
-                        ? scheme.primary
-                        : scheme.surfaceContainerHighest,
-                    foregroundColor: suggested || done
-                        ? scheme.onPrimary
-                        : scheme.onSurface,
-                    child: done
-                        ? const Icon(Icons.check, size: 26)
-                        : Text(
-                            '$step',
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
+                  Container(
+                    width: 58,
+                    height: 58,
+                    decoration: BoxDecoration(
+                      color: suggested ? _gold : _green.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                    child: Icon(
+                      done ? Icons.check_circle : icon,
+                      size: 30,
+                      color: suggested ? _greenDeep : _green,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(
@@ -270,50 +344,177 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         Row(
                           children: [
-                            Expanded(
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: suggested
+                                    ? _gold
+                                    : _green.withValues(alpha: 0.12),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
                               child: Text(
-                                title,
-                                style: const TextStyle(
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
+                                done ? 'Step $step ✓' : 'Step $step',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: suggested ? _greenDeep : _green,
                                 ),
                               ),
                             ),
-                            if (suggested)
-                              Chip(
-                                label: const Text('Agla step'),
-                                visualDensity: VisualDensity.compact,
-                                backgroundColor: scheme.primary,
-                                labelStyle: TextStyle(
-                                  color: scheme.onPrimary,
+                            if (suggested) ...[
+                              const SizedBox(width: 8),
+                              Text(
+                                'Agla step',
+                                style: TextStyle(
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
+                                  color: _gold,
                                 ),
                               ),
+                            ],
                           ],
                         ),
-                        const SizedBox(height: 4),
-                        Text(subtitle, style: const TextStyle(fontSize: 14)),
+                        const SizedBox(height: 5),
+                        Text(
+                          title,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: fg,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: TextStyle(fontSize: 14, color: fgSoft),
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Icon(icon, size: 30, color: scheme.primary),
-                  const Icon(Icons.chevron_right, size: 28),
+                  Icon(Icons.chevron_right, size: 28, color: fgSoft),
                 ],
+              ),
+              if (smallLabel != null && onSmallTap != null) ...[
+                const SizedBox(height: 14),
+                FilledButton.tonalIcon(
+                  onPressed: onSmallTap,
+                  icon: Icon(smallIcon ?? Icons.arrow_forward, size: 20),
+                  label: Text(
+                    smallLabel,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size.fromHeight(50),
+                    backgroundColor: suggested
+                        ? Colors.white.withValues(alpha: 0.16)
+                        : _gold.withValues(alpha: 0.18),
+                    foregroundColor: suggested ? Colors.white : _greenDeep,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Mazeed Tools ka ek group card: related options ek hi card mein
+  /// bare tap-target rows ki surat mein (kam cards, saaf layout).
+  Widget _toolGroup(
+    String title,
+    List<(IconData, String, String, VoidCallback)> items,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 6),
+            child: Text(
+              title,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: _green,
               ),
             ),
           ),
-          if (smallLabel != null && onSmallTap != null) ...[
-            const Divider(height: 1),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: onSmallTap,
-                icon: Icon(smallIcon ?? Icons.arrow_forward, size: 20),
-                label: Text(smallLabel, style: const TextStyle(fontSize: 15)),
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 1,
+                indent: 76,
+                endIndent: 18,
+                color: scheme.outlineVariant.withValues(alpha: 0.6),
+              ),
+            InkWell(
+              borderRadius: BorderRadius.vertical(
+                bottom: i == items.length - 1
+                    ? const Radius.circular(22)
+                    : Radius.zero,
+              ),
+              onTap: items[i].$4,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: _green.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(items[i].$1, size: 24, color: _green),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            items[i].$2,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            items[i].$3,
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                  ],
+                ),
               ),
             ),
           ],
+          const SizedBox(height: 6),
         ],
       ),
     );
@@ -321,63 +522,100 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Mazeed Tools: baqi saare purane options yahan peeche hain.
-    // Koi option delete nahi kiya gaya.
-    final moreTools = <(IconData, String, String, VoidCallback)>[
-      (
-        Icons.view_quilt,
-        'Templates',
-        'Front page / ready layouts',
-        () => _openModule((p) => TemplatesScreen(project: p)),
-      ),
-      (
-        Icons.title,
-        'Headline Style',
-        'Font, outline, shadow presets',
-        () => _openModule((p) => HeadlineDesignerScreen(project: p)),
-      ),
-      (
-        Icons.content_cut,
-        'Newspaper Cutting',
-        'Khabar ki cutting image share',
-        () => _openModule((p) => CuttingMakerScreen(project: p)),
-      ),
-      (
-        Icons.newspaper,
-        'Masthead Maker',
-        'Peshani / logo design',
-        () => _openModule((p) => MastheadMakerScreen(project: p)),
-      ),
-      (
-        Icons.handyman_outlined,
-        'Pro Tools',
-        'Photo Desk, AI models, Urdu tools, translate',
-        () => _openModule((p) => ProToolsScreen(project: p)),
-      ),
-      (
-        Icons.picture_as_pdf,
-        'PDF Banayein',
-        'A3/A4 PDF, share / print',
-        () => _openModule((p) => PdfExportScreen(project: p)),
-      ),
-      (
-        Icons.dashboard_customize,
-        'Auto Layout / Design',
-        'Columns, boxes, design badlein',
-        () => _openModule((p) => PageDesignerScreen(project: p)),
-      ),
-      (
-        Icons.library_books,
-        'Page Manager',
-        'Pages dekhein / badlein',
-        () => _openModule((p) => PageManagerScreen(project: p)),
-      ),
-      (Icons.add_circle, 'New Newspaper', 'Naya akhbar banao', _newNewspaper),
-      (Icons.folder_open, 'Open', 'Purana project kholo', _openProjects),
-      (Icons.newspaper, 'My Projects', 'Sab projects', _openProjects),
-      (Icons.settings, 'Settings', 'Branding / masthead', _openSettings),
-    ];
+    // Mazeed Tools: baqi saare purane options groups mein merge hain.
+    // Koi option delete nahi — har route yahan se reachable hai.
+    // ('Open' aur 'My Projects' ek hi screen thi, ek row mein merge.)
+    final toolGroups =
+        <(String, List<(IconData, String, String, VoidCallback)>)>[
+          (
+            'Design',
+            [
+              (
+                Icons.view_quilt,
+                'Templates',
+                'Front page / ready layouts',
+                () => _openModule((p) => TemplatesScreen(project: p)),
+              ),
+              (
+                Icons.title,
+                'Headline Style',
+                'Font, outline, shadow presets',
+                () => _openModule((p) => HeadlineDesignerScreen(project: p)),
+              ),
+              (
+                Icons.newspaper,
+                'Masthead Maker',
+                'Peshani / logo design',
+                () => _openModule((p) => MastheadMakerScreen(project: p)),
+              ),
+              (
+                Icons.dashboard_customize,
+                'Auto Layout / Design',
+                'Columns, boxes, design badlein',
+                () => _openModule((p) => PageDesignerScreen(project: p)),
+              ),
+            ],
+          ),
+          (
+            'Share / Export',
+            [
+              (
+                Icons.picture_as_pdf,
+                'PDF Banayein',
+                'A3/A4 PDF, share / print',
+                () => _openModule((p) => PdfExportScreen(project: p)),
+              ),
+              (
+                Icons.content_cut,
+                'Newspaper Cutting',
+                'Khabar ki cutting image share',
+                () => _openModule((p) => CuttingMakerScreen(project: p)),
+              ),
+            ],
+          ),
+          (
+            'Projects',
+            [
+              (
+                Icons.add_circle,
+                'New Newspaper',
+                'Naya akhbar banao',
+                _newNewspaper,
+              ),
+              (
+                Icons.folder_open,
+                'My Projects / Open',
+                'Purana project kholo, sab projects',
+                _openProjects,
+              ),
+              (
+                Icons.library_books,
+                'Page Manager',
+                'Pages dekhein / badlein',
+                () => _openModule((p) => PageManagerScreen(project: p)),
+              ),
+            ],
+          ),
+          (
+            'Advanced',
+            [
+              (
+                Icons.handyman_outlined,
+                'Pro Tools',
+                'Photo Desk, AI models, Urdu tools, translate',
+                () => _openModule((p) => ProToolsScreen(project: p)),
+              ),
+              (
+                Icons.settings,
+                'Settings',
+                'Branding / masthead',
+                _openSettings,
+              ),
+            ],
+          ),
+        ];
 
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Nigraan Newspaper Studio'),
@@ -397,68 +635,97 @@ class _HomeScreenState extends State<HomeScreen> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
               children: [
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        Directionality(
-                          textDirection: TextDirection.rtl,
-                          child: Text(
-                            _remote.brand('newspaperName', 'روزنامہ نگراں'),
-                            style: const TextStyle(
-                              fontSize: 36,
-                              fontWeight: FontWeight.w800,
-                            ),
+                // Hero: dark green + gold, Jaani Studio jaisa.
+                Container(
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [_green, _greenDeep],
+                    ),
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: _gold, width: 1.5),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+                  child: Column(
+                    children: [
+                      Directionality(
+                        textDirection: TextDirection.rtl,
+                        child: Text(
+                          _remote.brand('newspaperName', 'روزنامہ نگراں'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 38,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
                           ),
                         ),
-                        Directionality(
-                          textDirection: TextDirection.rtl,
-                          child: Text(
-                            _remote.brand('tagline', 'عوام کی آواز'),
-                            style: const TextStyle(fontSize: 16),
+                      ),
+                      Directionality(
+                        textDirection: TextDirection.rtl,
+                        child: Text(
+                          _remote.brand('tagline', 'عوام کی آواز'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: _gold,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
                           _current == null
                               ? 'Abhi koi project nahi — Step 1 dabayein, '
                                     'project khud ban jayega.'
                               : 'Current: ${_current!.title} • '
                                     '${_current!.pages.length} page(s) • ${_current!.date}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            color: Colors.white,
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
                 if (_remote.announcement.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Card(
-                    color: Theme.of(context).colorScheme.primaryContainer,
+                  const SizedBox(height: 14),
+                  Container(
+                    decoration: BoxDecoration(
+                      color: _gold.withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: _gold.withValues(alpha: 0.55)),
+                    ),
                     child: ListTile(
-                      leading: const Icon(Icons.campaign),
+                      leading: const Icon(Icons.campaign, color: _green),
                       title: Text(_remote.announcement),
                     ),
                   ),
                 ],
-                const SizedBox(height: 20),
-                Text(
+                const SizedBox(height: 28),
+                _sectionHeader(
                   'Akhbar banayein — sirf 3 step',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                const Text(
                   'Ek ek karke step dabayein. Wapas aane par agla step '
-                  'khud highlight ho jayega.',
+                      'khud highlight ho jayega.',
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 _stepCard(
                   step: 1,
                   icon: Icons.auto_awesome,
-                  title: '1. Khabar likhein / paste karein',
+                  title: 'Khabar likhein / paste karein',
                   subtitle: 'Khabar paste karein, page khud ban jayega',
                   onTap: () =>
                       _openStep(1, (p) => AiGeneratorScreen(project: p)),
@@ -467,20 +734,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   onSmallTap: () =>
                       _openStep(1, (p) => UrduComposingScreen(project: p)),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 _stepCard(
                   step: 2,
                   icon: Icons.photo_library,
-                  title: '2. Photo lagayein',
+                  title: 'Photo lagayein',
                   subtitle: 'Optional hai — crop, enhance, caption',
                   onTap: () =>
                       _openStep(2, (p) => PhotoStudioScreen(project: p)),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 14),
                 _stepCard(
                   step: 3,
                   icon: Icons.dashboard_customize,
-                  title: '3. Page banayein / PDF',
+                  title: 'Page banayein / PDF',
                   subtitle: 'Page design dekhein / badlein, phir PDF banayein',
                   onTap: () =>
                       _openStep(3, (p) => PageDesignerScreen(project: p)),
@@ -489,99 +756,107 @@ class _HomeScreenState extends State<HomeScreen> {
                   onSmallTap: () =>
                       _openStep(3, (p) => PdfExportScreen(project: p)),
                 ),
-                const SizedBox(height: 12),
-                Card(
-                  color: Theme.of(context).colorScheme.secondaryContainer,
-                  child: ListTile(
-                    leading: const Icon(Icons.lightbulb_outline),
-                    title: Text(_suggestionText),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                Text(
-                  'Mazeed Tools',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 4),
-                const Text('Baqi saare tools yahan hain.'),
-                const SizedBox(height: 12),
-                GridView.count(
-                  crossAxisCount: 3,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 0.92,
+                const SizedBox(height: 14),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final t in moreTools)
-                      Card(
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: t.$4,
-                          child: Padding(
-                            padding: const EdgeInsets.all(8),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  t.$1,
-                                  size: 32,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  t.$2,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                                Text(
-                                  t.$3,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                              ],
-                            ),
-                          ),
+                    const Icon(Icons.lightbulb_outline, size: 20, color: _gold),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _suggestionText,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: scheme.onSurfaceVariant,
                         ),
                       ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 28),
+                _sectionHeader('Mazeed Tools', 'Baqi saare tools yahan hain.'),
+                const SizedBox(height: 14),
+                for (final g in toolGroups) ...[
+                  _toolGroup(g.$1, g.$2),
+                  const SizedBox(height: 14),
+                ],
+                const SizedBox(height: 14),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Recent Projects',
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                    Expanded(child: _sectionHeader('Recent Projects', '')),
                     TextButton(
                       onPressed: _openProjects,
                       child: const Text('Sab dekho'),
                     ),
                   ],
                 ),
+                const SizedBox(height: 6),
                 if (_recent.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 12),
                     child: Text('Koi project save nahi hai.'),
                   )
                 else
-                  for (final p in _recent.take(5))
-                    Card(
+                  for (final p in _recent.take(5)) ...[
+                    Container(
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: scheme.outlineVariant),
+                      ),
                       child: ListTile(
-                        leading: const Icon(Icons.newspaper),
-                        title: Text(p.title),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
+                        leading: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: _green.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: const Icon(Icons.newspaper, color: _green),
+                        ),
+                        title: Text(
+                          p.title,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
                         subtitle: Text(
                           '${p.pages.length} page(s) • ${p.date} • updated '
                           '${p.updatedAt.day}-${p.updatedAt.month}-${p.updatedAt.year}',
                         ),
-                        trailing: p.id == _current?.id
-                            ? const Chip(label: Text('Current'))
-                            : null,
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (p.id == _current?.id)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _gold,
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: const Text(
+                                  'Current',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: _greenDeep,
+                                  ),
+                                ),
+                              ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline),
+                              color: Theme.of(context).colorScheme.error,
+                              tooltip: 'Delete project',
+                              onPressed: () => _deleteProject(p),
+                            ),
+                          ],
+                        ),
                         onTap: () async {
                           setState(() => _current = p);
                           try {
@@ -592,6 +867,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         },
                       ),
                     ),
+                    const SizedBox(height: 10),
+                  ],
               ],
             ),
     );
@@ -703,27 +980,44 @@ class _MyProjectsScreenState extends State<MyProjectsScreen> {
                       '${p.pages.length} page(s) • ${p.date} • ${p.newspaperName}',
                     ),
                     onTap: () => Navigator.pop(context, p),
-                    trailing: PopupMenuButton<String>(
-                      onSelected: (v) async {
-                        switch (v) {
-                          case 'rename':
-                            await _rename(p);
-                          case 'duplicate':
-                            try {
-                              await ProjectStorage.instance.duplicate(p);
-                            } catch (_) {}
-                            await _reload();
-                          case 'delete':
-                            await _delete(p);
-                        }
-                      },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: 'rename', child: Text('Rename')),
-                        PopupMenuItem(
-                          value: 'duplicate',
-                          child: Text('Duplicate'),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          color: Theme.of(context).colorScheme.error,
+                          tooltip: 'Delete project',
+                          onPressed: () => _delete(p),
                         ),
-                        PopupMenuItem(value: 'delete', child: Text('Delete')),
+                        PopupMenuButton<String>(
+                          onSelected: (v) async {
+                            switch (v) {
+                              case 'rename':
+                                await _rename(p);
+                              case 'duplicate':
+                                try {
+                                  await ProjectStorage.instance.duplicate(p);
+                                } catch (_) {}
+                                await _reload();
+                              case 'delete':
+                                await _delete(p);
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(
+                              value: 'rename',
+                              child: Text('Rename'),
+                            ),
+                            PopupMenuItem(
+                              value: 'duplicate',
+                              child: Text('Duplicate'),
+                            ),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Text('Delete'),
+                            ),
+                          ],
+                        ),
                       ],
                     ),
                   ),

@@ -161,6 +161,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
 
   static const double _margin = 24;
 
+  /// Jaani Studio jaisa saaf style: dark green + gold accents.
+  static const _jaaniGreen = Color(0xFF0B5136);
+  static const _jaaniGold = Color(0xFFC9A227);
+  static const _jaaniTint = Color(0xFFE9F2EC);
+
   NewspaperPage get _page =>
       _project.pages[_pageIndex.clamp(0, _project.pages.length - 1)];
 
@@ -2631,6 +2636,10 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     return Material(
       color: scheme.surfaceContainerLow,
       elevation: 2,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        side: BorderSide(color: _jaaniGold, width: 1.2),
+      ),
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -2639,14 +2648,25 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               ? _buildMainToolsRow(context)
               : Row(
                   children: [
+                    const SizedBox(width: 6),
                     IconButton(
                       tooltip: 'Tick — ek step wapas',
                       onPressed: () => setState(_toolBack),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _jaaniGreen,
+                        foregroundColor: _jaaniGold,
+                        side: const BorderSide(color: _jaaniGold),
+                      ),
                       icon: const Icon(Icons.check),
                     ),
                     IconButton(
                       tooltip: 'Cross — ek step wapas',
                       onPressed: () => setState(_toolBack),
+                      style: IconButton.styleFrom(
+                        backgroundColor: _jaaniTint,
+                        foregroundColor: _jaaniGreen,
+                        side: const BorderSide(color: _jaaniGold),
+                      ),
                       icon: const Icon(Icons.close),
                     ),
                     Expanded(
@@ -2681,20 +2701,29 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         for (final (id, icon, label) in tools)
           Expanded(
             child: InkWell(
+              borderRadius: BorderRadius.circular(14),
               onTap: () => setState(() => _openTool(id)),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 7),
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+                padding: const EdgeInsets.symmetric(vertical: 5),
+                decoration: BoxDecoration(
+                  color: _activeTool == id ? _jaaniGreen : Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _activeTool == id ? _jaaniGold : Colors.transparent,
+                  ),
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       icon,
-                      size: 23,
+                      size: 22,
                       color: _activeTool == id
-                          ? scheme.primary
+                          ? _jaaniGold
                           : scheme.onSurfaceVariant,
                     ),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: 1),
                     Text(
                       label,
                       style: TextStyle(
@@ -2703,19 +2732,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                             ? FontWeight.w800
                             : FontWeight.w500,
                         color: _activeTool == id
-                            ? scheme.primary
+                            ? Colors.white
                             : scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Container(
-                      height: 3,
-                      width: 26,
-                      decoration: BoxDecoration(
-                        color: _activeTool == id
-                            ? scheme.primary
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
                   ],
@@ -2727,13 +2745,46 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     );
   }
 
-  /// Sub-tool chip: tap par features usi line mein aa jate hain.
+  /// Group chip: tap par group ke saare features usi line mein
+  /// aa jate hain (related options merged, koi option delete nahi).
   Widget _subToolChip(String id, String label, IconData icon) => Padding(
     padding: const EdgeInsets.only(right: 8),
     child: ActionChip(
-      avatar: Icon(icon, size: 18),
-      label: Text(label),
+      avatar: Icon(icon, size: 18, color: _jaaniGreen),
+      label: Text(
+        label,
+        style: const TextStyle(
+          color: _jaaniGreen,
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      backgroundColor: _jaaniTint,
+      side: const BorderSide(color: _jaaniGold),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       onPressed: () => setState(() => _openSubTool(id)),
+    ),
+  );
+
+  /// Merged group ke andar section ka naam (dark green pill),
+  /// taake lambi line mein har hissa saaf nazar aaye.
+  Widget _groupLabel(String text) => Padding(
+    padding: const EdgeInsets.only(left: 4, right: 8),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: _jaaniGreen,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: _jaaniGold),
+      ),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
     ),
   );
 
@@ -2758,69 +2809,77 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
 
   /// Add sub-tools: tap par cheez lag jati hai aur usi ki tool ke
   /// sub-tools khul jate hain (auto-switch).
-  List<Widget> _addItems() => [
-    FilledButton.icon(
-      onPressed: _pasteNews,
-      icon: const Icon(Icons.content_paste_go_outlined),
-      label: const Text('Khabar Paste'),
-    ),
-    const SizedBox(width: 8),
-    FilledButton.tonalIcon(
-      onPressed: () => _addElement('text'),
-      icon: const Icon(Icons.text_fields),
-      label: const Text('Text'),
-    ),
-    const SizedBox(width: 8),
-    FilledButton.tonalIcon(
-      onPressed: () => _pickPhoto(),
-      icon: const Icon(Icons.image_outlined),
-      label: const Text('Image'),
-    ),
-    const SizedBox(width: 8),
-    FilledButton.tonalIcon(
-      onPressed: () => _addElement('line'),
-      icon: const Icon(Icons.horizontal_rule),
-      label: const Text('Line'),
-    ),
-    const SizedBox(width: 8),
-    FilledButton.tonalIcon(
-      onPressed: _hierarchySheet,
-      icon: const Icon(Icons.format_size),
-      label: const Text('Darja/Lead'),
-    ),
-    const SizedBox(width: 8),
-    FilledButton.tonalIcon(
-      onPressed: _addTable,
-      icon: const Icon(Icons.table_chart_outlined),
-      label: const Text('Table'),
-    ),
-    const SizedBox(width: 8),
-    FilledButton.tonalIcon(
-      onPressed: () => _addElement('banner'),
-      icon: const Icon(Icons.campaign_outlined),
-      label: const Text('Banner'),
-    ),
-  ];
+  List<Widget> _addItems() {
+    if (_toolLevel == 1) {
+      return [
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: _jaaniGreen,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+          onPressed: _pasteNews,
+          icon: const Icon(Icons.content_paste_go_outlined),
+          label: const Text('Khabar Paste'),
+        ),
+        const SizedBox(width: 8),
+        _subToolChip('contentAdd', 'Text/Photo/Table', Icons.add_box_outlined),
+        _subToolChip(
+          'designAdd',
+          'Line/Banner',
+          Icons.design_services_outlined,
+        ),
+        FilledButton.tonalIcon(
+          onPressed: _hierarchySheet,
+          icon: const Icon(Icons.format_size),
+          label: const Text('Darja/Lead'),
+        ),
+      ];
+    }
+    return switch (_activeSubTool) {
+      'designAdd' => [
+        FilledButton.tonalIcon(
+          onPressed: () => _addElement('line'),
+          icon: const Icon(Icons.horizontal_rule),
+          label: const Text('Line'),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonalIcon(
+          onPressed: () => _addElement('banner'),
+          icon: const Icon(Icons.campaign_outlined),
+          label: const Text('Banner'),
+        ),
+      ],
+      // 'contentAdd' (default)
+      _ => [
+        FilledButton.tonalIcon(
+          onPressed: () => _addElement('text'),
+          icon: const Icon(Icons.text_fields),
+          label: const Text('Text'),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonalIcon(
+          onPressed: () => _pickPhoto(),
+          icon: const Icon(Icons.image_outlined),
+          label: const Text('Image'),
+        ),
+        const SizedBox(width: 8),
+        FilledButton.tonalIcon(
+          onPressed: _addTable,
+          icon: const Icon(Icons.table_chart_outlined),
+          label: const Text('Table'),
+        ),
+      ],
+    };
+  }
 
   /// Edit line: page nav + edit/style/duplicate/lock/delete —
   /// saare purane options, ek hi line mein.
   List<Widget> _editItems(PageElement? selected) {
     final locked = selected != null && _isLocked(selected);
-    return [
-      IconButton(
-        tooltip: 'Previous page',
-        onPressed: _pageIndex > 0 ? () => _goToPage(_pageIndex - 1) : null,
-        icon: const Icon(Icons.chevron_left),
-      ),
-      Text('Page ${_pageIndex + 1} of ${_project.pages.length}'),
-      IconButton(
-        tooltip: 'Next page',
-        onPressed: _pageIndex < _project.pages.length - 1
-            ? () => _goToPage(_pageIndex + 1)
-            : null,
-        icon: const Icon(Icons.chevron_right),
-      ),
-      const SizedBox(width: 16),
+    final elementActions = <Widget>[
       IconButton(
         tooltip: 'Edit text',
         onPressed: selected == null || selected.type == 'line' || locked
@@ -2855,18 +2914,56 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         icon: const Icon(Icons.delete_outline),
       ),
     ];
+    if (_toolLevel == 2) {
+      return [_groupLabel('Element'), ...elementActions];
+    }
+    return [
+      IconButton(
+        tooltip: 'Previous page',
+        onPressed: _pageIndex > 0 ? () => _goToPage(_pageIndex - 1) : null,
+        icon: const Icon(Icons.chevron_left),
+      ),
+      Text('Page ${_pageIndex + 1} of ${_project.pages.length}'),
+      IconButton(
+        tooltip: 'Next page',
+        onPressed: _pageIndex < _project.pages.length - 1
+            ? () => _goToPage(_pageIndex + 1)
+            : null,
+        icon: const Icon(Icons.chevron_right),
+      ),
+      const SizedBox(width: 12),
+      _subToolChip('elementEdit', 'Element', Icons.tune_outlined),
+    ];
   }
 
   /// Page sub-tools + features. Broadsheet • 8 col sab se pehle,
   /// columns mein 8 chip sab se samne, baqi counts bhi maujood.
-  List<Widget> _pageItems(BuildContext context) {
-    if (_toolLevel == 1) {
+  List<Widget> _pageItems(BuildContext context, {String? subTool}) {
+    if (subTool == null && _toolLevel == 1) {
       return [
-        _subToolChip('size', 'Size', Icons.aspect_ratio_outlined),
-        _subToolChip('preset', 'Preset', Icons.auto_awesome_outlined),
-        _subToolChip('columns', 'Columns', Icons.view_column_outlined),
-        _subToolChip('columnText', 'Column text', Icons.format_size),
-        _subToolChip('zoom', 'Zoom', Icons.zoom_in),
+        _subToolChip('setup', 'Page setup', Icons.description_outlined),
+        _subToolChip('columnsGroup', 'Columns', Icons.view_column_outlined),
+        _subToolChip('output', 'Zoom/Export', Icons.ios_share_outlined),
+      ];
+    }
+    PageSizePreset defOf(String id) => PageSizes.byId(id)!;
+    return switch (subTool ?? _activeSubTool) {
+      'setup' => [
+        _groupLabel('Size'),
+        ..._pageItems(context, subTool: 'size'),
+        _groupLabel('Preset'),
+        ..._pageItems(context, subTool: 'preset'),
+      ],
+      'columnsGroup' => [
+        _groupLabel('Columns'),
+        ..._pageItems(context, subTool: 'columns'),
+        _groupLabel('Column text'),
+        ..._pageItems(context, subTool: 'columnText'),
+      ],
+      'output' => [
+        _groupLabel('Zoom'),
+        ..._pageItems(context, subTool: 'zoom'),
+        _groupLabel('Export/Check'),
         Padding(
           padding: const EdgeInsets.only(right: 8),
           child: ActionChip(
@@ -2903,10 +3000,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 : () => _exportPageImage(wf.ExportImageFormat.jpg),
           ),
         ),
-      ];
-    }
-    PageSizePreset defOf(String id) => PageSizes.byId(id)!;
-    return switch (_activeSubTool) {
+      ],
       'preset' => [
         const Text('Preset:'),
         const SizedBox(width: 8),
@@ -3051,7 +3145,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   /// aur pan, reset, photo badlein, shape. Photo ko box ke andar
   /// pakar kar drag karne se bhi pan hota hai, pinch zoom
   /// (crop mode _activeTool 'photo' par chalta rehta hai).
-  List<Widget> _photoItems(BuildContext context, PageElement? selected) {
+  List<Widget> _photoItems(
+    BuildContext context,
+    PageElement? selected, {
+    String? subTool,
+  }) {
     if (selected == null || selected.type != 'image') {
       return [
         _hintItem(context, 'Pehle page par photo box select karein'),
@@ -3066,7 +3164,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     final e = selected;
     final locked = _isLocked(e);
     final hasPhoto = e.imagePath?.isNotEmpty ?? false;
-    if (_toolLevel == 1) {
+    if (subTool == null && _toolLevel == 1) {
       return [
         const Icon(Icons.crop, size: 18),
         const SizedBox(width: 6),
@@ -3084,31 +3182,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             onPressed: locked ? null : () => _pickPhoto(replace: true),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: ActionChip(
-            avatar: const Icon(Icons.restart_alt, size: 18),
-            label: const Text('Reset'),
-            onPressed: locked || !hasPhoto
-                ? null
-                : () => setState(() {
-                    _pushUndo();
-                    e.resetImageCrop();
-                    _project.touch();
-                  }),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(right: 8),
-          child: ActionChip(
-            avatar: const Icon(Icons.circle_outlined, size: 18),
-            label: const Text('Shape'),
-            onPressed: locked ? null : _cycleShape,
-          ),
-        ),
-        _subToolChip('boxSize', 'Box size', Icons.aspect_ratio_outlined),
-        _subToolChip('zoom', 'Photo zoom', Icons.zoom_in),
-        _subToolChip('pan', 'Pan', Icons.pan_tool_outlined),
+        _subToolChip('adjust', 'Adjust', Icons.tune_outlined),
+        _subToolChip('photoBox', 'Box/Shape', Icons.crop_square_outlined),
       ];
     }
     void mutate(void Function() change, {bool snapshot = true}) {
@@ -3159,7 +3234,39 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         ),
       ],
     );
-    return switch (_activeSubTool) {
+    return switch (subTool ?? _activeSubTool) {
+      'adjust' => [
+        _groupLabel('Photo zoom'),
+        ..._photoItems(context, selected, subTool: 'zoom'),
+        _groupLabel('Pan'),
+        ..._photoItems(context, selected, subTool: 'pan'),
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.restart_alt, size: 18),
+            label: const Text('Reset'),
+            onPressed: locked || !hasPhoto
+                ? null
+                : () => setState(() {
+                    _pushUndo();
+                    e.resetImageCrop();
+                    _project.touch();
+                  }),
+          ),
+        ),
+      ],
+      'photoBox' => [
+        _groupLabel('Box size'),
+        ..._photoItems(context, selected, subTool: 'boxSize'),
+        Padding(
+          padding: const EdgeInsets.only(left: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.circle_outlined, size: 18),
+            label: const Text('Shape'),
+            onPressed: locked ? null : _cycleShape,
+          ),
+        ),
+      ],
       'zoom' => [
         sliderItem(
           'Photo zoom',
@@ -3223,31 +3330,30 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   /// Shape sub-tools/features: shapes library + selected
   /// shape/line ke options (fill, outline, shadow, gradient,
   /// border, opacity, rotate, size). Text options Font mein hain.
-  List<Widget> _shapeItems(BuildContext context, PageElement? selected) {
+  List<Widget> _shapeItems(
+    BuildContext context,
+    PageElement? selected, {
+    String? subTool,
+  }) {
     final e =
         (selected != null &&
             (selected.type == 'shape' || selected.type == 'line') &&
             !_isLocked(selected))
         ? selected
         : null;
-    if (_toolLevel == 1) {
+    if (subTool == null && _toolLevel == 1) {
       return [
         _subToolChip('shapes', 'Shapes', Icons.category_outlined),
         if (e == null)
           _hintItem(context, 'Shape select karein ya Shapes se shape lagayein')
         else ...[
           _subToolChip(
-            'fill',
-            e.type == 'line' ? 'Line colour' : 'Fill',
+            'look',
+            e.type == 'line' ? 'Line style' : 'Shape/Border',
             Icons.format_color_fill_outlined,
           ),
+          _subToolChip('sizeGroup', 'Size/Rotate', Icons.aspect_ratio_outlined),
           if (e.type == 'shape')
-            _subToolChip('outline', 'Outline', Icons.border_color_outlined),
-          _subToolChip('size', 'Size', Icons.aspect_ratio_outlined),
-          _subToolChip('gradient', 'Gradient', Icons.gradient_outlined),
-          if (e.type == 'shape') ...[
-            _subToolChip('border', 'Border', Icons.border_all_outlined),
-            _subToolChip('shadow', 'Shadow', Icons.blur_on_outlined),
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: ActionChip(
@@ -3256,9 +3362,6 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 onPressed: () => setState(() => _openTool('font')),
               ),
             ),
-          ],
-          _subToolChip('rotate', 'Rotate', Icons.rotate_right),
-          _subToolChip('opacity', 'Opacity', Icons.opacity_outlined),
         ],
       ];
     }
@@ -3333,7 +3436,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ],
     );
 
-    if (_activeSubTool == 'shapes' || e == null) {
+    if ((subTool ?? _activeSubTool) == 'shapes' || e == null) {
       return [
         const Text('Shapes:'),
         const SizedBox(width: 8),
@@ -3354,7 +3457,31 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         ],
       ];
     }
-    return switch (_activeSubTool) {
+    return switch (subTool ?? _activeSubTool) {
+      'look' => [
+        _groupLabel(e.type == 'line' ? 'Line colour' : 'Fill'),
+        ..._shapeItems(context, selected, subTool: 'fill'),
+        if (e.type == 'shape') ...[
+          _groupLabel('Outline'),
+          ..._shapeItems(context, selected, subTool: 'outline'),
+        ],
+        _groupLabel('Gradient'),
+        ..._shapeItems(context, selected, subTool: 'gradient'),
+        if (e.type == 'shape') ...[
+          _groupLabel('Border'),
+          ..._shapeItems(context, selected, subTool: 'border'),
+          _groupLabel('Shadow'),
+          ..._shapeItems(context, selected, subTool: 'shadow'),
+        ],
+      ],
+      'sizeGroup' => [
+        _groupLabel('Size'),
+        ..._shapeItems(context, selected, subTool: 'size'),
+        _groupLabel('Rotate'),
+        ..._shapeItems(context, selected, subTool: 'rotate'),
+        _groupLabel('Opacity'),
+        ..._shapeItems(context, selected, subTool: 'opacity'),
+      ],
       'fill' => [
         Text(e.type == 'line' ? 'Line colour:' : 'Fill:'),
         const SizedBox(width: 6),
@@ -3494,7 +3621,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   /// Layout sub-tools/features: wrap, columns/baqia, border,
   /// inset, rotate, align, layer, hide, multi-select/group,
   /// opacity, gradient, copy/paste style, exact X/Y/W/H.
-  List<Widget> _layoutItems(BuildContext context, PageElement? selected) {
+  List<Widget> _layoutItems(
+    BuildContext context,
+    PageElement? selected, {
+    String? subTool,
+  }) {
     final locked = selected != null && _isLocked(selected);
     final multi = _multiElements;
     final hiddenCount = _page.elements.where(dt.isHidden).length;
@@ -3518,28 +3649,52 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         onSelected: onPressed == null ? null : (_) => onPressed(),
       ),
     );
-    if (_toolLevel == 1) {
+    if (subTool == null && _toolLevel == 1) {
       return [
-        _subToolChip('wrap', 'Wrap', Icons.wrap_text),
-        _subToolChip('columns', 'Columns/Baqia', Icons.view_column_outlined),
-        _subToolChip('border', 'Border', Icons.border_all_outlined),
-        _subToolChip('inset', 'Inset', Icons.padding_outlined),
-        _subToolChip('rotate', 'Rotate', Icons.rotate_right),
-        _subToolChip('align', 'Align', Icons.align_horizontal_center),
-        _subToolChip('layer', 'Layer', Icons.layers_outlined),
-        _subToolChip(
-          'hide',
-          selectedHidden ? 'Show' : 'Hide',
-          selectedHidden ? Icons.visibility : Icons.visibility_off,
-        ),
-        _subToolChip('multi', 'Multi-select', Icons.select_all),
-        _subToolChip('opacity', 'Opacity', Icons.opacity_outlined),
-        _subToolChip('gradient', 'Gradient', Icons.gradient_outlined),
-        _subToolChip('style', 'Style', Icons.format_paint_outlined),
-        _subToolChip('position', 'X/Y/W/H', Icons.straighten_outlined),
+        _subToolChip('arrange', 'Arrange', Icons.dashboard_customize_outlined),
+        _subToolChip('boxGroup', 'Box/Style', Icons.border_all_outlined),
+        _subToolChip('flow', 'Columns/Wrap', Icons.view_column_outlined),
       ];
     }
-    return switch (_activeSubTool) {
+    return switch (subTool ?? _activeSubTool) {
+      'arrange' => [
+        _groupLabel('Align'),
+        ..._layoutItems(context, selected, subTool: 'align'),
+        _groupLabel('Layer'),
+        ..._layoutItems(context, selected, subTool: 'layer'),
+        _groupLabel('Lock/Hide'),
+        chip(
+          locked ? 'Unlock' : 'Lock',
+          locked ? Icons.lock : Icons.lock_open_outlined,
+          selected == null ? null : _toggleLock,
+          active: locked,
+        ),
+        ..._layoutItems(context, selected, subTool: 'hide'),
+        _groupLabel('Multi-select'),
+        ..._layoutItems(context, selected, subTool: 'multi'),
+        _groupLabel('Position'),
+        ..._layoutItems(context, selected, subTool: 'position'),
+      ],
+      'boxGroup' => [
+        _groupLabel('Border'),
+        ..._layoutItems(context, selected, subTool: 'border'),
+        _groupLabel('Inset'),
+        ..._layoutItems(context, selected, subTool: 'inset'),
+        _groupLabel('Rotate'),
+        ..._layoutItems(context, selected, subTool: 'rotate'),
+        _groupLabel('Opacity'),
+        ..._layoutItems(context, selected, subTool: 'opacity'),
+        _groupLabel('Gradient'),
+        ..._layoutItems(context, selected, subTool: 'gradient'),
+        _groupLabel('Style'),
+        ..._layoutItems(context, selected, subTool: 'style'),
+      ],
+      'flow' => [
+        _groupLabel('Wrap'),
+        ..._layoutItems(context, selected, subTool: 'wrap'),
+        _groupLabel('Columns/Baqia'),
+        ..._layoutItems(context, selected, subTool: 'columns'),
+      ],
       'wrap' => [
         chip(
           wrapOn ? 'Wrap OFF' : 'Photo Wrap',
@@ -3832,7 +3987,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   /// shadow, border. Sab values element fields/`extra` mein save
   /// hoti hain (JSON backward-compatible); outline/shadow/border/
   /// BG PDF mein bhi waisay hi render hote hain.
-  List<Widget> _fontItems(BuildContext context, PageElement? selected) {
+  List<Widget> _fontItems(
+    BuildContext context,
+    PageElement? selected, {
+    String? subTool,
+  }) {
     const textTypes = {
       'text',
       'headline',
@@ -3852,17 +4011,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ];
     }
     final e = selected;
-    if (_toolLevel == 1) {
+    if (subTool == null && _toolLevel == 1) {
       return [
-        _subToolChip('style', 'Style', Icons.style_outlined),
-        _subToolChip('size', 'Size', Icons.format_size),
-        _subToolChip('align', 'Align', Icons.format_align_center),
-        _subToolChip('spacing', 'Spacing', Icons.format_line_spacing),
-        _subToolChip('colour', 'Colour', Icons.palette_outlined),
-        _subToolChip('highlight', 'Highlight', Icons.highlight_outlined),
-        _subToolChip('outline', 'Outline', Icons.border_color_outlined),
-        _subToolChip('shadow', 'Shadow', Icons.blur_on_outlined),
-        _subToolChip('border', 'Border', Icons.border_all_outlined),
+        _subToolChip('textStyle', 'Text Style', Icons.text_fields),
+        _subToolChip('colourGroup', 'Rang', Icons.palette_outlined),
+        _subToolChip('frameGroup', 'Border/Effects', Icons.border_all_outlined),
       ];
     }
     void mutate(void Function() change, {bool snapshot = true}) {
@@ -3985,7 +4138,31 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ],
     );
 
-    return switch (_activeSubTool) {
+    return switch (subTool ?? _activeSubTool) {
+      'textStyle' => [
+        _groupLabel('Style'),
+        ..._fontItems(context, selected, subTool: 'style'),
+        _groupLabel('Size'),
+        ..._fontItems(context, selected, subTool: 'size'),
+        _groupLabel('Align'),
+        ..._fontItems(context, selected, subTool: 'align'),
+        _groupLabel('Spacing'),
+        ..._fontItems(context, selected, subTool: 'spacing'),
+      ],
+      'colourGroup' => [
+        _groupLabel('Colour'),
+        ..._fontItems(context, selected, subTool: 'colour'),
+        _groupLabel('Highlight'),
+        ..._fontItems(context, selected, subTool: 'highlight'),
+      ],
+      'frameGroup' => [
+        _groupLabel('Outline'),
+        ..._fontItems(context, selected, subTool: 'outline'),
+        _groupLabel('Shadow'),
+        ..._fontItems(context, selected, subTool: 'shadow'),
+        _groupLabel('Border'),
+        ..._fontItems(context, selected, subTool: 'border'),
+      ],
       // Style presets + font family + bold/italic/underline.
       'style' => [
         const Text('Style:'),

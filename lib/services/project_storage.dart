@@ -101,11 +101,24 @@ class ProjectStorage {
   Future<List<NewspaperProject>> recentProjects({int limit = 5}) async =>
       (await listProjects()).take(limit).toList();
 
+  /// Deletes ONLY the project with [id] (its `<id>.json` file); every other
+  /// saved project is untouched. Returns false if no such project exists.
+  /// A pending autosave for the same project is cancelled first so the
+  /// deleted project cannot silently reappear a moment later.
   Future<bool> delete(String id) async {
+    if (id.trim().isEmpty) return false;
+    if (_pending?.id == id) {
+      _autosaveTimer?.cancel();
+      _autosaveTimer = null;
+      _pending = null;
+    }
     final file = await _file(id);
-    if (!await file.exists()) return false;
-    await file.delete();
-    return true;
+    final existed = await file.exists();
+    if (existed) await file.delete();
+    // Leftover temp file from an interrupted save of this same project.
+    final tmp = File('${file.path}.tmp');
+    if (await tmp.exists()) await tmp.delete();
+    return existed;
   }
 
   Future<NewspaperProject> duplicate(NewspaperProject source) async {
