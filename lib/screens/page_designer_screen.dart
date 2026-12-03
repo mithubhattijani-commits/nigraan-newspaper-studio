@@ -22,9 +22,14 @@ import '../services/word_features_service.dart' as wf;
 ///
 /// Works directly on the shared [NewspaperProject] model: page size and
 /// orientation live in [NewspaperPage.width]/[NewspaperPage.height]
-/// (A4 = 794x1123, A3 = 1123x1587 page units), the column count and
-/// template name live in the masthead element's `extra` bag, and the
-/// lock flag lives in each element's `extra['locked']`.
+/// (page units = mm at 96dpi, so A4 210x297mm = 794x1123) using the
+/// model [PageSizes] presets — no size id is persisted, the preset is
+/// detected from dimensions. The column count and template name live
+/// in the masthead
+/// element's `extra` bag, and the lock flag lives in each element's
+/// `extra['locked']`. Text effects reuse the keys PDF export already
+/// renders (stroke/shadow/border/bg) plus `italic`, `underline`,
+/// `highlightMode`/`highlightColorValue` in the element `extra` bag.
 class PageDesignerScreen extends StatefulWidget {
   const PageDesignerScreen({
     super.key,
@@ -40,11 +45,20 @@ class PageDesignerScreen extends StatefulWidget {
 }
 
 class _Snapshot {
-  _Snapshot(this.pageIndex, this.width, this.height, this.elements);
+  _Snapshot(
+    this.pageIndex,
+    this.width,
+    this.height,
+    this.elements,
+    this.pageExtra,
+  );
   final int pageIndex;
   final double width;
   final double height;
   final List<PageElement> elements;
+
+  /// Page `extra` bag (page size id/mm) so undo restores size too.
+  final Map<String, dynamic> pageExtra;
 }
 
 class _PageDesignerScreenState extends State<PageDesignerScreen> {
@@ -58,6 +72,15 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   int _idCounter = 0;
   List<String> _customFonts = const [];
   bool _fontPanelSnapshotTaken = false;
+  bool _columnSizeSnapshotTaken = false;
+
+  /// Tap-vs-drag: tool strip sirf tap (bina drag) par element type ke
+  /// hisaab se badalti hai, taake drag hamesha current tool ka kaam
+  /// kare (Layout mein box move, Photo mein crop pan/pinch).
+  Offset? _tapDownPos;
+  String? _tapDownId;
+  bool _tapMoved = false;
+  int? _handlePointerId;
 
   /// Corel/Word wiring state: multi-select (Layout tool), copy-style
   /// clipboard, opacity slider snapshot, PNG/JPG page capture.
@@ -72,7 +95,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
 
   /// Photo-editor layout: big preview on top, main tools row at the
   /// bottom; tapping a tool shows its options in the strip above the
-  /// tools row. 'add' | 'font' | 'photo' | 'layout' | 'page' | 'edit'.
+  /// tools row. 'add' | 'font' | 'photo' | 'shape' | 'layout' |
+  /// 'page' | 'edit'. Har tool ki strip mein sirf usi ke options.
   String _activeTool = 'add';
 
   /// In-box photo crop gesture state (drag = pan, two fingers = zoom).
@@ -90,13 +114,17 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         (s.imagePath?.isNotEmpty ?? false);
   }
 
+  /// Element type -> uski apni bottom-strip tool.
+  String? _toolForElement(PageElement e) => switch (e.type) {
+    'text' || 'headline' || 'banner' || 'masthead' || 'table' => 'font',
+    'image' => 'photo',
+    'shape' || 'line' => 'shape',
+    _ => null,
+  };
+
   final List<_Snapshot> _undoStack = [];
   final List<_Snapshot> _redoStack = [];
 
-  static const double _a4Short = 794;
-  static const double _a4Long = 1123;
-  static const double _a3Short = 1123;
-  static const double _a3Long = 1587;
   static const double _margin = 24;
 
   NewspaperPage get _page =>
@@ -123,8 +151,14 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     return null;
   }
 
-  bool get _isA3 => math.max(_page.width, _page.height) > 1200;
   bool get _isLandscape => _page.width > _page.height;
+
+  /// Page size identity/labels come from the model [PageSizes]
+  /// detection on page dimensions (single source of truth).
+  String get _pageSizeId => _page.sizeId;
+  String get _pageSizeLabel => '${_page.sizeLabel} ${_page.sizeDimensionLabel}';
+  String get _pageSizeShortLabel => _page.sizeLabel;
+
   int get _columns =>
       ((_masthead?.extra['columns'] as num?)?.toInt() ?? 6).clamp(2, 6);
 
@@ -144,6 +178,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _project.pages.add(NewspaperPage(id: _newId('page')));
     }
     _pageIndex = widget.initialPageIndex.clamp(0, _project.pages.length - 1);
+    // Stale size keys from an older build: size lives only in
+    // width/height now (model PageSizes), extra copy hata do.
+    for (final page in _project.pages) {
+      page.extra.remove('pageSizeId');
+      page.extra.remove('pageWidthMm');
+      page.extra.remove('pageHeightMm');
+    }
     _ensureMasthead(_page, seedIfEmpty: true);
     CustomFontService.loadAll()
         .then((_) => CustomFontService.families())
@@ -513,6 +554,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     _page.width,
     _page.height,
     _page.elements.map((e) => PageElement.fromJson(e.toJson())).toList(),
+    Map<String, dynamic>.of(_page.extra),
   );
 
   void _pushUndo() {
@@ -526,6 +568,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     _page.width = snap.width;
     _page.height = snap.height;
     _page.elements = snap.elements;
+    _page.extra = Map<String, dynamic>.of(snap.pageExtra);
     if (_selected != null && !_page.elements.contains(_selected)) {
       _selectedId = null;
     }
@@ -551,21 +594,140 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
 
   // ---- page setup --------------------------------------------------------
 
-  void _setPageSize({required bool a3, required bool landscape}) {
-    final short = a3 ? _a3Short : _a4Short;
-    final long = a3 ? _a3Long : _a4Long;
-    final newW = landscape ? long : short;
-    final newH = landscape ? short : long;
-    if (newW == _page.width && newH == _page.height) return;
+  /// Applies page units [newW]x[newH]: elements clamped inside the
+  /// new page (never deleted), stale size extra keys cleared, undo
+  /// restores the old size.
+  void _applyPageUnits(double newW, double newH) {
+    if ((newW - _page.width).abs() < 0.5 && (newH - _page.height).abs() < 0.5) {
+      return;
+    }
     setState(() {
       _pushUndo();
       _page.width = newW;
       _page.height = newH;
+      _page.extra.remove('pageSizeId');
+      _page.extra.remove('pageWidthMm');
+      _page.extra.remove('pageHeightMm');
       for (final e in _page.elements) {
-        e.width = math.min(e.width, newW - 16);
-        e.height = math.min(e.height, newH - 16);
+        e.width = math.min(e.width, math.max(40, newW - 16));
+        e.height = math.min(e.height, math.max(24, newH - 16));
         e.x = e.x.clamp(0, math.max(0, newW - e.width));
         e.y = e.y.clamp(0, math.max(0, newH - e.height));
+      }
+      _project.touch();
+    });
+  }
+
+  void _setPagePreset(PageSizePreset preset) {
+    // Keep the current orientation when switching preset.
+    _applyPageUnits(
+      preset.widthFor(landscape: _isLandscape),
+      preset.heightFor(landscape: _isLandscape),
+    );
+  }
+
+  void _setOrientation({required bool landscape}) {
+    if (landscape == _isLandscape) return;
+    _applyPageUnits(_page.height, _page.width);
+  }
+
+  /// Custom page size dialog (mm input, clamped 50-1000 per side by
+  /// [PageSizes.custom], portrait/landscape as typed).
+  Future<void> _customPageSizeDialog() async {
+    final wCtrl = TextEditingController(
+      text: PageSizes.formatMm(_page.widthMm),
+    );
+    final hCtrl = TextEditingController(
+      text: PageSizes.formatMm(_page.heightMm),
+    );
+    final result = await showDialog<PageSizePreset>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Custom page size (mm)'),
+        content: Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: wCtrl,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Width mm (50-1000)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: hCtrl,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Height mm (50-1000)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final w = double.tryParse(wCtrl.text.trim());
+              final h = double.tryParse(hCtrl.text.trim());
+              if (w == null || h == null || w <= 0 || h <= 0) {
+                Navigator.pop(context);
+                return;
+              }
+              Navigator.pop(context, PageSizes.custom(widthMm: w, heightMm: h));
+            },
+            child: const Text('Lagayein'),
+          ),
+        ],
+      ),
+    );
+    wCtrl.dispose();
+    hCtrl.dispose();
+    if (result == null || !mounted) return;
+    _applyPageUnits(result.width, result.height);
+    _snack('Page size: Custom ${result.dimensionLabel}');
+  }
+
+  /// Size slider ka max: kam az kam 96, lekin bara headline size
+  /// (auto-fit/hierarchy) slider chhoone par jump na kare.
+  double _sizeSliderMax(PageElement e) =>
+      math.max(96.0, (e.fontSize * 2).ceilToDouble() / 2);
+
+  /// Body/column text elements (dense newspaper columns), captions out.
+  List<PageElement> get _bodyTextElements => _page.elements
+      .where(
+        (e) =>
+            e.type == 'text' && !_isLocked(e) && e.extra['kind'] != 'caption',
+      )
+      .toList();
+
+  double get _columnTextSize {
+    final bodies = _bodyTextElements;
+    if (bodies.isEmpty) return 12;
+    return bodies.first.fontSize.clamp(6.0, 18.0);
+  }
+
+  /// Dense column text size: one 6–18 control for every body/column
+  /// text box on the page (linked columns included).
+  void _setColumnTextSize(double size, {bool snapshot = true}) {
+    final v = size.clamp(6.0, 18.0);
+    setState(() {
+      if (snapshot) _pushUndo();
+      for (final e in _bodyTextElements) {
+        e.fontSize = v;
       }
       _project.touch();
     });
@@ -654,6 +816,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _pushUndo();
       page.elements.add(element);
       _selectedId = element.id;
+      if (element.type == 'text' || element.type == 'banner') {
+        _activeTool = 'font';
+      }
       _project.touch();
     });
   }
@@ -822,6 +987,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _pushUndo();
       _page.elements.add(element);
       _selectedId = element.id;
+      _activeTool = 'shape';
       _project.touch();
     });
   }
@@ -1723,10 +1889,10 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   }
 
   /// One-tap page setup presets: size + columns aik saath.
-  void _applyPagePreset({required bool a3, required int columns}) {
-    _setPageSize(a3: a3, landscape: false);
+  void _applyPagePreset(PageSizePreset preset, int columns) {
+    _applyPageUnits(preset.width, preset.height);
     _setColumns(columns);
-    _snack('${a3 ? 'A3' : 'A4'} • $columns columns set ho gaya');
+    _snack('${preset.label} • $columns columns set ho gaya');
   }
 
   /// Khabar paste -> headline + columns auto-flow + baqia tag.
@@ -2243,6 +2409,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ('add', Icons.add_box_outlined, 'Add'),
       ('font', Icons.text_fields, 'Font'),
       ('photo', Icons.crop, 'Photo'),
+      ('shape', Icons.category_outlined, 'Shape'),
       ('layout', Icons.dashboard_customize_outlined, 'Layout'),
       ('page', Icons.description_outlined, 'Page'),
       ('edit', Icons.edit_outlined, 'Edit'),
@@ -2334,6 +2501,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             ? hint('Pehle page par koi text / headline box select karein')
             : _buildFontPanel(context, selected),
       'photo' => _buildPhotoPanel(context, selected),
+      'shape' => _buildShapePanel(context, selected),
       'layout' => _buildToolsBar(context, selected),
       'page' => _buildSetupBar(context),
       'edit' => _buildBottomBar(context, selected),
@@ -2516,22 +2684,33 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   }
 
   Widget _buildSetupBar(BuildContext context) {
+    PageSizePreset defOf(String id) => PageSizes.byId(id)!;
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
       child: Column(
         children: [
+          // Page size selector: newspaper sizes + A3/A4 + custom mm.
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(value: false, label: Text('A4')),
-                    ButtonSegment(value: true, label: Text('A3')),
-                  ],
-                  selected: {_isA3},
-                  onSelectionChanged: (s) =>
-                      _setPageSize(a3: s.first, landscape: _isLandscape),
+                const Text('Page size:'),
+                const SizedBox(width: 8),
+                for (final def in PageSizes.presets) ...[
+                  ChoiceChip(
+                    label: Text(
+                      '${def.label} ${PageSizes.formatMm(def.widthMm)}×'
+                      '${PageSizes.formatMm(def.heightMm)}',
+                    ),
+                    selected: _pageSizeId == def.id,
+                    onSelected: (_) => _setPagePreset(def),
+                  ),
+                  const SizedBox(width: 6),
+                ],
+                ChoiceChip(
+                  label: const Text('Custom mm…'),
+                  selected: _pageSizeId == 'custom',
+                  onSelected: (_) => _customPageSizeDialog(),
                 ),
                 const SizedBox(width: 12),
                 SegmentedButton<bool>(
@@ -2548,14 +2727,12 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                     ),
                   ],
                   selected: {_isLandscape},
-                  onSelectionChanged: (s) =>
-                      _setPageSize(a3: _isA3, landscape: s.first),
+                  onSelectionChanged: (sel) =>
+                      _setOrientation(landscape: sel.first),
                 ),
                 const SizedBox(width: 12),
                 Text(
-                  _isA3
-                      ? (_isLandscape ? 'A3 420×297 mm' : 'A3 297×420 mm')
-                      : (_isLandscape ? 'A4 297×210 mm' : 'A4 210×297 mm'),
+                  _pageSizeLabel,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
@@ -2567,20 +2744,76 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               children: [
                 const Text('Preset:'),
                 const SizedBox(width: 8),
-                for (final (label, a3, cols) in const [
-                  ('A3 • 6 col', true, 6),
-                  ('A3 • 4 col', true, 4),
-                  ('A4 • 4 col', false, 4),
-                  ('A4 • 3 col', false, 3),
+                for (final (label, id, cols) in const [
+                  ('Broadsheet • 6 col', 'broadsheet', 6),
+                  ('Berliner • 6 col', 'berliner', 6),
+                  ('Tabloid • 5 col', 'tabloid', 5),
+                  ('A3 • 6 col', 'a3', 6),
+                  ('A3 • 4 col', 'a3', 4),
+                  ('A4 • 4 col', 'a4', 4),
+                  ('A4 • 3 col', 'a4', 3),
                 ]) ...[
                   ActionChip(
                     label: Text(label),
-                    onPressed: () => _applyPagePreset(a3: a3, columns: cols),
+                    onPressed: () => _applyPagePreset(defOf(id), cols),
                   ),
                   const SizedBox(width: 6),
                 ],
               ],
             ),
+          ),
+          // Dense column/body text size (6-18, 0.5 steps) — saare
+          // body/column text boxon par ek saath lagta hai.
+          Row(
+            children: [
+              const Icon(Icons.format_size, size: 18),
+              const SizedBox(width: 6),
+              const Text('Column text'),
+              IconButton(
+                tooltip: 'Column text chhota',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: _bodyTextElements.isEmpty
+                    ? null
+                    : () => _setColumnTextSize(_columnTextSize - 0.5),
+              ),
+              Expanded(
+                child: Slider(
+                  value: _columnTextSize,
+                  min: 6,
+                  max: 18,
+                  divisions: 24,
+                  label: _columnTextSize.toStringAsFixed(1),
+                  onChangeStart: _bodyTextElements.isEmpty
+                      ? null
+                      : (_) {
+                          if (!_columnSizeSnapshotTaken) {
+                            _pushUndo();
+                            _columnSizeSnapshotTaken = true;
+                          }
+                        },
+                  onChanged: _bodyTextElements.isEmpty
+                      ? null
+                      : (v) => _setColumnTextSize(v, snapshot: false),
+                  onChangeEnd: (_) => _columnSizeSnapshotTaken = false,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Column text bara',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: _bodyTextElements.isEmpty
+                    ? null
+                    : () => _setColumnTextSize(_columnTextSize + 0.5),
+              ),
+              SizedBox(
+                width: 38,
+                child: Text(
+                  _columnTextSize.toStringAsFixed(1),
+                  textAlign: TextAlign.end,
+                ),
+              ),
+            ],
           ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
@@ -2746,45 +2979,6 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 active: selected?.extra['linkGroup'] != null,
               ),
               chip(
-                'Headline Fit',
-                Icons.fit_screen_outlined,
-                selected != null &&
-                        !locked &&
-                        (selected.type == 'headline' ||
-                            selected.type == 'banner' ||
-                            selected.type == 'masthead')
-                    ? _autoFitHeadline
-                    : null,
-                active: selected?.extra['autoFit'] == true,
-              ),
-              chip(
-                'Heading Style',
-                Icons.text_format_outlined,
-                selected != null &&
-                        !locked &&
-                        (selected.type == 'headline' ||
-                            selected.type == 'banner' ||
-                            selected.type == 'masthead')
-                    ? _headingStyleSheet
-                    : null,
-                active: selected?.extra['headingStyle'] != null,
-              ),
-              chip(
-                'Photo Shape',
-                Icons.circle_outlined,
-                selected != null && selected.type == 'image' && !locked
-                    ? _cycleShape
-                    : null,
-                active: selected != null && shapeOf(selected) != 'rect',
-              ),
-              chip(
-                'Photo badlein',
-                Icons.photo_library_outlined,
-                selected != null && selected.type == 'image' && !locked
-                    ? () => _pickPhoto(replace: true)
-                    : null,
-              ),
-              chip(
                 'Border',
                 Icons.border_all_outlined,
                 selected != null && selected.type != 'line' && !locked
@@ -2840,26 +3034,6 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               ],
             ),
           ),
-        // Shapes library (Corel): tap karte hi page par lag jata hai.
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Row(
-            children: [
-              const Text('Shapes:'),
-              const SizedBox(width: 8),
-              for (final def in dt.shapesLibrary)
-                chip(def.label, switch (def.kind) {
-                  dt.ShapeKind.rectangle => Icons.crop_square,
-                  dt.ShapeKind.circle => Icons.circle_outlined,
-                  dt.ShapeKind.star => Icons.star_outline,
-                  dt.ShapeKind.arrow => Icons.arrow_forward,
-                  dt.ShapeKind.ribbon => Icons.flag_outlined,
-                  dt.ShapeKind.line => Icons.horizontal_rule,
-                }, () => _addShape(def)),
-            ],
-          ),
-        ),
         // Align (akela = page se, multi = selection se), layers, hide.
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
@@ -3111,8 +3285,274 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     );
   }
 
-  /// Selected text box ka direct font panel (InPage character panel):
-  /// size, font, colour, alignment, line height, bold.
+  /// Shape tool ki strip: shapes library + selected shape/line ke
+  /// sirf shape options (fill, outline, shadow, gradient, border,
+  /// opacity, rotate, size). Text options Font strip mein hain.
+  Widget _buildShapePanel(BuildContext context, PageElement? selected) {
+    final e =
+        (selected != null &&
+            (selected.type == 'shape' || selected.type == 'line') &&
+            !_isLocked(selected))
+        ? selected
+        : null;
+    void mutate(void Function() change, {bool snapshot = true}) {
+      setState(() {
+        if (snapshot) _pushUndo();
+        change();
+        _project.touch();
+      });
+    }
+
+    const colours = <int>[
+      0xFF14532D,
+      0xFFB71C1C,
+      0xFF111111,
+      0xFFF9A825,
+      0xFF1D4ED8,
+      0xFFFFFFFF,
+      0xFF6D28D9,
+      0xFF374151,
+    ];
+    Widget swatch(int colour, bool isSelected, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(
+            color: Color(colour),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isSelected
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.grey,
+              width: isSelected ? 3 : 1,
+            ),
+          ),
+        ),
+      ),
+    );
+    Widget hRow(List<Widget> children) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      child: Row(children: children),
+    );
+    Widget sliderRow(
+      String label,
+      double value,
+      double min,
+      double max,
+      ValueChanged<double> onChanged,
+    ) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label),
+        SizedBox(
+          width: 110,
+          child: Slider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            onChangeStart: (_) {
+              if (!_fontPanelSnapshotTaken) {
+                _pushUndo();
+                _fontPanelSnapshotTaken = true;
+              }
+            },
+            onChanged: (v) => mutate(() => onChanged(v), snapshot: false),
+            onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
+          ),
+        ),
+        SizedBox(
+          width: 40,
+          child: Text(value.toStringAsFixed(1), textAlign: TextAlign.end),
+        ),
+      ],
+    );
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        hRow([
+          const Text('Shapes:'),
+          const SizedBox(width: 8),
+          for (final def in dt.shapesLibrary) ...[
+            ActionChip(
+              avatar: Icon(switch (def.kind) {
+                dt.ShapeKind.rectangle => Icons.crop_square,
+                dt.ShapeKind.circle => Icons.circle_outlined,
+                dt.ShapeKind.star => Icons.star_outline,
+                dt.ShapeKind.arrow => Icons.arrow_forward,
+                dt.ShapeKind.ribbon => Icons.flag_outlined,
+                dt.ShapeKind.line => Icons.horizontal_rule,
+              }, size: 18),
+              label: Text(def.label),
+              onPressed: () => _addShape(def),
+            ),
+            const SizedBox(width: 6),
+          ],
+        ]),
+        if (e == null)
+          const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text('Shape select karein ya oopar se shape lagayein'),
+          )
+        else ...[
+          hRow([
+            Text(e.type == 'line' ? 'Line colour:' : 'Fill:'),
+            const SizedBox(width: 6),
+            for (final c in colours)
+              swatch(
+                c,
+                (e.type == 'line'
+                        ? e.colorValue
+                        : (e.backgroundColorValue ?? 0xFF14532D)) ==
+                    c,
+                () => mutate(() {
+                  if (e.type == 'line') {
+                    e.colorValue = c;
+                  } else {
+                    e.backgroundColorValue = c;
+                    e.extra.remove('gradient');
+                  }
+                }),
+              ),
+            if (e.type == 'shape') ...[
+              const SizedBox(width: 10),
+              const Text('Outline:'),
+              const SizedBox(width: 6),
+              for (final c in colours)
+                swatch(
+                  c,
+                  e.colorValue == c,
+                  () => mutate(() => e.colorValue = c),
+                ),
+            ],
+          ]),
+          hRow([
+            if (e.type == 'shape')
+              sliderRow(
+                'Outline width',
+                ((e.extra['strokeWidth'] as num?)?.toDouble() ?? 0).clamp(
+                  0.0,
+                  12.0,
+                ),
+                0,
+                12,
+                (v) => e.extra['strokeWidth'] = v,
+              )
+            else
+              sliderRow(
+                'Thickness',
+                e.height.clamp(1.0, 40.0),
+                1,
+                40,
+                (v) => e.height = v,
+              ),
+            sliderRow(
+              'Width',
+              e.width,
+              40,
+              math.max(41, _page.width - _margin * 2),
+              (v) {
+                e.width = v;
+                _snapAndClamp(e);
+              },
+            ),
+            sliderRow(
+              'Height',
+              e.height,
+              e.type == 'line' ? 1 : 24,
+              math.max(25, _page.height - _margin * 2),
+              (v) {
+                e.height = v;
+                _snapAndClamp(e);
+              },
+            ),
+          ]),
+          hRow([
+            const Text('Gradient:'),
+            const SizedBox(width: 6),
+            ChoiceChip(
+              label: const Text('None'),
+              selected: dt.gradientOf(e) == null,
+              onSelected: (_) => _applyGradientPreset(null),
+            ),
+            const SizedBox(width: 6),
+            for (final preset in dt.gradientPresets) ...[
+              ChoiceChip(
+                avatar: Container(
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    gradient: LinearGradient(
+                      colors: [for (final c in preset.colors) Color(c)],
+                      stops: preset.stops,
+                    ),
+                  ),
+                ),
+                label: Text(preset.name),
+                selected: dt.gradientOf(e)?.name == preset.name,
+                onSelected: (_) => _applyGradientPreset(preset),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ]),
+          hRow([
+            if (e.type == 'shape') ...[
+              ActionChip(
+                avatar: const Icon(Icons.border_all_outlined, size: 18),
+                label: Text('Border: ${borderPresetOf(e).name}'),
+                onPressed: _cycleBorder,
+              ),
+              const SizedBox(width: 6),
+              FilterChip(
+                label: const Text('Shadow'),
+                selected:
+                    ((e.extra['shadowBlur'] as num?)?.toDouble() ?? 0) > 0,
+                onSelected: (on) => mutate(() {
+                  e.extra['shadowBlur'] = on ? 4.0 : 0.0;
+                  e.extra['shadowDx'] = on ? 3.0 : 0.0;
+                  e.extra['shadowDy'] = on ? 3.0 : 0.0;
+                }),
+              ),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.text_fields, size: 18),
+                label: const Text('Text style'),
+                onPressed: () => setState(() => _activeTool = 'font'),
+              ),
+              const SizedBox(width: 6),
+            ],
+            ActionChip(
+              avatar: const Icon(Icons.rotate_left, size: 18),
+              label: const Text('-15°'),
+              onPressed: () => _rotateSelected(-15),
+            ),
+            const SizedBox(width: 6),
+            ActionChip(
+              avatar: const Icon(Icons.rotate_right, size: 18),
+              label: const Text('+15°'),
+              onPressed: () => _rotateSelected(15),
+            ),
+            sliderRow('Opacity', dt.opacityOf(e), 0, 1, (v) {
+              dt.setOpacity(e, v);
+            }),
+          ]),
+        ],
+      ],
+    );
+  }
+
+  /// Selected textbox ke bottom-strip options: font family + style
+  /// presets, size (dense 6 se), bold/italic/underline, text/BG colour,
+  /// highlight (line marker / box bg), outline width+colour, shadow
+  /// on/off+offset+blur+colour, line spacing, alignment, border.
+  /// Sab values element fields/`extra` mein save hoti hain (JSON
+  /// backward-compatible); outline/shadow/border/BG PDF mein bhi
+  /// waisay hi render hote hain.
   Widget _buildFontPanel(BuildContext context, PageElement? selected) {
     const textTypes = {
       'text',
@@ -3148,6 +3588,111 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       0xFF6D28D9,
       0xFF374151,
     ];
+    const bgColours = <int?>[
+      null,
+      0xFFFFFFFF,
+      0xFF111111,
+      0xFF14532D,
+      0xFFB71C1C,
+      0xFFF9A825,
+      0xFFF1F3F6,
+      0xFFFFF8E1,
+      0xFF1D4ED8,
+    ];
+    const highlightColours = <int>[
+      0xFFFFFF00,
+      0xFFA7F3D0,
+      0xFFFBCFE8,
+      0xFFBAE6FD,
+      0xFFFED7AA,
+      0xFFF9A825,
+    ];
+
+    double extraNum(String key, double fallback) =>
+        (e.extra[key] as num?)?.toDouble() ?? fallback;
+    int extraInt(String key, int fallback) =>
+        (e.extra[key] as num?)?.toInt() ?? fallback;
+
+    final strokeWidth = extraNum('strokeWidth', 0).clamp(0.0, 10.0);
+    final strokeColour = extraInt('strokeColorValue', 0xFF000000);
+    final shadowBlur = extraNum('shadowBlur', 0).clamp(0.0, 12.0);
+    final shadowDx = extraNum('shadowDx', 0).clamp(-10.0, 10.0);
+    final shadowDy = extraNum('shadowDy', 0).clamp(-10.0, 10.0);
+    final shadowColour = extraInt('shadowColorValue', 0xFF000000);
+    final shadowOn = shadowBlur > 0 || shadowDx != 0 || shadowDy != 0;
+    final highlightMode = e.extra['highlightMode']?.toString() ?? 'none';
+    final highlightColour = extraInt('highlightColorValue', 0xFFFFFF00);
+    final sizeStep = e.fontSize <= 18 ? 0.5 : 2.0;
+
+    Widget swatch(int? colour, bool isSelected, VoidCallback onTap) => Padding(
+      padding: const EdgeInsets.only(right: 6),
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          width: 26,
+          height: 26,
+          decoration: BoxDecoration(
+            color: colour == null ? Colors.transparent : Color(colour),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isSelected
+                  ? Theme.of(context).colorScheme.primary
+                  : Colors.grey,
+              width: isSelected ? 3 : 1,
+            ),
+          ),
+          child: colour == null
+              ? const Icon(Icons.block, size: 16, color: Colors.grey)
+              : null,
+        ),
+      ),
+    );
+
+    Widget sliderRow(
+      String label,
+      double value,
+      double min,
+      double max,
+      int divisions,
+      ValueChanged<double> onChanged, {
+      String? valueText,
+      double width = 120,
+    }) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(label),
+        SizedBox(
+          width: width,
+          child: Slider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            divisions: divisions,
+            onChangeStart: (_) {
+              if (!_fontPanelSnapshotTaken) {
+                _pushUndo();
+                _fontPanelSnapshotTaken = true;
+              }
+            },
+            onChanged: (v) => mutate(() => onChanged(v), snapshot: false),
+            onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
+          ),
+        ),
+        SizedBox(
+          width: 40,
+          child: Text(
+            valueText ?? value.toStringAsFixed(1),
+            textAlign: TextAlign.end,
+          ),
+        ),
+      ],
+    );
+
+    Widget hRow(List<Widget> children) => SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: children),
+    );
+
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       child: Padding(
@@ -3155,148 +3700,306 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Word paragraph styles: ek tap se pura style lag jata hai.
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  const Text('Style:'),
-                  const SizedBox(width: 6),
-                  for (final style in wf.ParagraphStyles.all.where(
-                    (s) => s.id != wf.ParagraphStyleId.sidebar,
-                  )) ...[
-                    ChoiceChip(
-                      label: Text(style.name),
-                      selected: e.extra['paragraphStyle'] == style.id.name,
-                      onSelected: (_) =>
-                          mutate(() => wf.ParagraphStyles.apply(style.id, e)),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
+            // Style presets + font family + bold/italic/underline.
+            hRow([
+              const Text('Style:'),
+              const SizedBox(width: 6),
+              for (final style in wf.ParagraphStyles.all.where(
+                (s) => s.id != wf.ParagraphStyleId.sidebar,
+              )) ...[
+                ChoiceChip(
+                  label: Text(style.name),
+                  selected: e.extra['paragraphStyle'] == style.id.name,
+                  onSelected: (_) =>
+                      mutate(() => wf.ParagraphStyles.apply(style.id, e)),
+                ),
+                const SizedBox(width: 6),
+              ],
+              DropdownButton<String>(
+                value: allFonts.contains(e.fontFamily)
+                    ? e.fontFamily
+                    : fonts.first,
+                items: [
+                  for (final f in allFonts)
+                    DropdownMenuItem(value: f, child: Text(f)),
                 ],
+                onChanged: (f) {
+                  if (f != null) mutate(() => e.fontFamily = f);
+                },
               ),
-            ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  const Icon(Icons.text_fields, size: 18),
-                  const SizedBox(width: 6),
-                  Text('Size ${e.fontSize.round()}'),
-                  IconButton(
-                    tooltip: 'Size chhota',
-                    icon: const Icon(Icons.remove_circle_outline),
-                    onPressed: () => mutate(
-                      () => e.fontSize = (e.fontSize - 2).clamp(8, 120),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 130,
-                    child: Slider(
-                      value: e.fontSize.clamp(8, 96),
-                      min: 8,
-                      max: 96,
-                      onChangeStart: (_) {
-                        if (!_fontPanelSnapshotTaken) {
-                          _pushUndo();
-                          _fontPanelSnapshotTaken = true;
-                        }
-                      },
-                      onChanged: (v) =>
-                          mutate(() => e.fontSize = v, snapshot: false),
-                      onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Size bara',
-                    icon: const Icon(Icons.add_circle_outline),
-                    onPressed: () => mutate(
-                      () => e.fontSize = (e.fontSize + 2).clamp(8, 120),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  DropdownButton<String>(
-                    value: allFonts.contains(e.fontFamily)
-                        ? e.fontFamily
-                        : fonts.first,
-                    items: [
-                      for (final f in allFonts)
-                        DropdownMenuItem(value: f, child: Text(f)),
-                    ],
-                    onChanged: (f) {
-                      if (f != null) mutate(() => e.fontFamily = f);
-                    },
-                  ),
-                  const SizedBox(width: 8),
-                  FilterChip(
-                    label: const Text('Bold'),
-                    selected: e.fontWeight >= 700,
-                    onSelected: (on) =>
-                        mutate(() => e.fontWeight = on ? 800 : 400),
-                  ),
-                ],
+              const SizedBox(width: 6),
+              FilterChip(
+                label: const Text(
+                  'B',
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                ),
+                selected: e.fontWeight >= 700,
+                onSelected: (on) => mutate(() => e.fontWeight = on ? 800 : 400),
               ),
-            ),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final (align, icon) in const [
-                    ('right', Icons.format_align_right),
-                    ('center', Icons.format_align_center),
-                    ('left', Icons.format_align_left),
-                    ('justify', Icons.format_align_justify),
-                  ])
-                    IconButton(
-                      tooltip: align,
-                      isSelected: e.alignment == align,
-                      icon: Icon(icon),
-                      onPressed: () => mutate(() => e.alignment = align),
-                    ),
-                  const SizedBox(width: 8),
-                  const Text('Line'),
-                  SizedBox(
-                    width: 110,
-                    child: Slider(
-                      value: e.lineHeight.clamp(1.0, 2.6),
-                      min: 1.0,
-                      max: 2.6,
-                      onChangeStart: (_) {
-                        if (!_fontPanelSnapshotTaken) {
-                          _pushUndo();
-                          _fontPanelSnapshotTaken = true;
-                        }
-                      },
-                      onChanged: (v) =>
-                          mutate(() => e.lineHeight = v, snapshot: false),
-                      onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  for (final c in colours)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: InkWell(
-                        onTap: () => mutate(() => e.colorValue = c),
-                        child: Container(
-                          width: 26,
-                          height: 26,
-                          decoration: BoxDecoration(
-                            color: Color(c),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: e.colorValue == c
-                                  ? Theme.of(context).colorScheme.primary
-                                  : Colors.grey,
-                              width: e.colorValue == c ? 3 : 1,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+              const SizedBox(width: 6),
+              FilterChip(
+                label: const Text(
+                  'I',
+                  style: TextStyle(fontStyle: FontStyle.italic),
+                ),
+                selected: e.extra['italic'] == true,
+                onSelected: (on) => mutate(() => e.extra['italic'] = on),
               ),
-            ),
+              const SizedBox(width: 6),
+              FilterChip(
+                label: const Text(
+                  'U',
+                  style: TextStyle(decoration: TextDecoration.underline),
+                ),
+                selected: e.extra['underline'] == true,
+                onSelected: (on) => mutate(() => e.extra['underline'] = on),
+              ),
+            ]),
+            // Size (6 se dense) + alignment + line spacing.
+            hRow([
+              const Icon(Icons.text_fields, size: 18),
+              const SizedBox(width: 6),
+              Text('Size ${e.fontSize.toStringAsFixed(1)}'),
+              IconButton(
+                tooltip: 'Size chhota',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.remove_circle_outline),
+                onPressed: () => mutate(
+                  () => e.fontSize = (e.fontSize - sizeStep).clamp(6, 160),
+                ),
+              ),
+              SizedBox(
+                width: 150,
+                child: Slider(
+                  value: e.fontSize.clamp(6, _sizeSliderMax(e)),
+                  min: 6,
+                  max: _sizeSliderMax(e),
+                  divisions: ((_sizeSliderMax(e) - 6) * 2).round(),
+                  onChangeStart: (_) {
+                    if (!_fontPanelSnapshotTaken) {
+                      _pushUndo();
+                      _fontPanelSnapshotTaken = true;
+                    }
+                  },
+                  onChanged: (v) =>
+                      mutate(() => e.fontSize = v, snapshot: false),
+                  onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Size bara',
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: () => mutate(
+                  () => e.fontSize = (e.fontSize + sizeStep).clamp(6, 160),
+                ),
+              ),
+              const SizedBox(width: 8),
+              for (final (align, icon) in const [
+                ('right', Icons.format_align_right),
+                ('center', Icons.format_align_center),
+                ('left', Icons.format_align_left),
+                ('justify', Icons.format_align_justify),
+              ])
+                IconButton(
+                  tooltip: align,
+                  visualDensity: VisualDensity.compact,
+                  isSelected: e.alignment == align,
+                  icon: Icon(icon),
+                  onPressed: () => mutate(() => e.alignment = align),
+                ),
+              const SizedBox(width: 8),
+              sliderRow(
+                'Line',
+                e.lineHeight,
+                0.9,
+                2.6,
+                34,
+                (v) => e.lineHeight = v,
+                valueText: e.lineHeight.toStringAsFixed(2),
+                width: 110,
+              ),
+              const SizedBox(width: 8),
+              sliderRow(
+                'Letter spacing',
+                extraNum('letterSpacing', 0).clamp(-1.0, 8.0),
+                -1,
+                8,
+                36,
+                (v) => e.extra['letterSpacing'] = v,
+                valueText: extraNum('letterSpacing', 0).toStringAsFixed(2),
+                width: 110,
+              ),
+            ]),
+            // Text colour + box background colour.
+            hRow([
+              const Text('Text:'),
+              const SizedBox(width: 6),
+              for (final c in colours)
+                swatch(
+                  c,
+                  e.colorValue == c,
+                  () => mutate(() => e.colorValue = c),
+                ),
+              const SizedBox(width: 10),
+              const Text('BG:'),
+              const SizedBox(width: 6),
+              for (final c in bgColours)
+                swatch(
+                  c,
+                  e.backgroundColorValue == c,
+                  () => mutate(() {
+                    e.backgroundColorValue = c;
+                    if (e.extra['highlightMode'] == 'bg') {
+                      e.extra['highlightMode'] = 'none';
+                    }
+                  }),
+                ),
+            ]),
+            // Highlight: line marker ya poora box bg.
+            hRow([
+              const Text('Highlight:'),
+              const SizedBox(width: 6),
+              for (final (mode, label) in const [
+                ('none', 'Off'),
+                ('line', 'Line'),
+                ('bg', 'Box BG'),
+              ]) ...[
+                ChoiceChip(
+                  label: Text(label),
+                  selected: highlightMode == mode,
+                  onSelected: (_) => mutate(() {
+                    e.extra['highlightMode'] = mode;
+                    if (mode == 'bg') {
+                      e.backgroundColorValue = highlightColour;
+                    }
+                  }),
+                ),
+                const SizedBox(width: 6),
+              ],
+              for (final c in highlightColours)
+                swatch(c, highlightColour == c, () {
+                  mutate(() {
+                    e.extra['highlightColorValue'] = c;
+                    if (highlightMode == 'none') {
+                      e.extra['highlightMode'] = 'line';
+                    } else if (highlightMode == 'bg') {
+                      e.backgroundColorValue = c;
+                    }
+                  });
+                }),
+            ]),
+            // Outline (stroke) width + colour.
+            hRow([
+              const Text('Outline:'),
+              const SizedBox(width: 6),
+              FilterChip(
+                label: const Text('On'),
+                selected: strokeWidth > 0,
+                onSelected: (on) => mutate(
+                  () => e.extra['strokeWidth'] = on
+                      ? (strokeWidth > 0 ? strokeWidth : 1.0)
+                      : 0.0,
+                ),
+              ),
+              sliderRow(
+                'Width',
+                strokeWidth,
+                0,
+                10,
+                100,
+                (v) => e.extra['strokeWidth'] = v,
+              ),
+              const SizedBox(width: 6),
+              for (final c in colours)
+                swatch(
+                  c,
+                  strokeColour == c,
+                  () => mutate(() => e.extra['strokeColorValue'] = c),
+                ),
+            ]),
+            // Shadow on/off + blur + offset X/Y + colour.
+            hRow([
+              const Text('Shadow:'),
+              const SizedBox(width: 6),
+              FilterChip(
+                label: const Text('On'),
+                selected: shadowOn,
+                onSelected: (on) => mutate(() {
+                  if (on) {
+                    e.extra['shadowBlur'] = shadowBlur > 0 ? shadowBlur : 3.0;
+                    e.extra['shadowDx'] = shadowDx != 0 ? shadowDx : 2.0;
+                    e.extra['shadowDy'] = shadowDy != 0 ? shadowDy : 2.0;
+                  } else {
+                    e.extra['shadowBlur'] = 0.0;
+                    e.extra['shadowDx'] = 0.0;
+                    e.extra['shadowDy'] = 0.0;
+                  }
+                }),
+              ),
+              sliderRow(
+                'Blur',
+                shadowBlur,
+                0,
+                12,
+                24,
+                (v) => e.extra['shadowBlur'] = v,
+                width: 100,
+              ),
+              sliderRow(
+                'X',
+                shadowDx,
+                -10,
+                10,
+                40,
+                (v) => e.extra['shadowDx'] = v,
+                width: 100,
+              ),
+              sliderRow(
+                'Y',
+                shadowDy,
+                -10,
+                10,
+                40,
+                (v) => e.extra['shadowDy'] = v,
+                width: 100,
+              ),
+              const SizedBox(width: 6),
+              for (final c in colours)
+                swatch(
+                  c,
+                  shadowColour == c,
+                  () => mutate(() => e.extra['shadowColorValue'] = c),
+                ),
+            ]),
+            // Border preset (cycle) — Layout tool wala hi preset.
+            hRow([
+              const Text('Border:'),
+              const SizedBox(width: 6),
+              ActionChip(
+                avatar: const Icon(Icons.border_all_outlined, size: 18),
+                label: Text(borderPresetOf(e).name),
+                onPressed: _cycleBorder,
+              ),
+              const SizedBox(width: 6),
+              const Text('(tap = next border)'),
+              if (e.type == 'headline' ||
+                  e.type == 'banner' ||
+                  e.type == 'masthead') ...[
+                const SizedBox(width: 12),
+                ActionChip(
+                  avatar: const Icon(Icons.fit_screen_outlined, size: 18),
+                  label: const Text('Headline Fit'),
+                  onPressed: _autoFitHeadline,
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.text_format_outlined, size: 18),
+                  label: const Text('Heading Style'),
+                  onPressed: _headingStyleSheet,
+                ),
+              ],
+            ]),
           ],
         ),
       ),
@@ -3489,7 +4192,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                         Padding(
                           padding: EdgeInsets.only(right: _margin * scale),
                           child: Text(
-                            _isA3 ? 'A3' : 'A4',
+                            _pageSizeShortLabel,
                             style: TextStyle(
                               fontSize: math.max(8, 15 * scale),
                               color: Colors.black54,
@@ -3520,9 +4223,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (event) {
+          // Doosri ungli (pinch) par snapshot flag reset na ho.
+          if (_cropPointers.isEmpty) _dragSnapshotTaken = false;
+          _tapDownPos = event.position;
+          _tapDownId = e.id;
+          _tapMoved = false;
           setState(() {
             _interacting = true;
-            _dragSnapshotTaken = false;
             if (_multiSelect) {
               // Tap = select/unselect; group ke saathi saath chunte hain.
               final mates = dt.expandSelectionToGroups(_page.elements, [e]);
@@ -3540,6 +4247,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             } else {
               _selectedId = e.id;
               _dragIds = {e.id};
+              // Tool strip pointer-up par tap confirm hone par badlegi
+              // (neeche), taake drag current tool ka hi kaam kare.
             }
           });
           // Photo tool mein selected photo par ungli = crop pan/pinch,
@@ -3558,6 +4267,10 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           }
         },
         onPointerMove: (event) {
+          if (_tapDownPos != null &&
+              (event.position - _tapDownPos!).distance > 10) {
+            _tapMoved = true;
+          }
           if (locked || _resizing) return;
           if (_cropPointers.containsKey(event.pointer)) {
             if (!_dragSnapshotTaken) {
@@ -3625,6 +4338,18 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         onPointerUp: (event) => setState(() {
           _cropPointers.remove(event.pointer);
           if (_cropPointers.isEmpty) _interacting = false;
+          // Tap (drag nahi, resize handle nahi): element ki apni tool
+          // strip khul jaye — text=Font, image=Photo, shape=Shape.
+          if (!_multiSelect &&
+              !_tapMoved &&
+              _tapDownId == e.id &&
+              _handlePointerId != event.pointer) {
+            final tool = _toolForElement(e);
+            if (tool != null) _activeTool = tool;
+          }
+          if (_handlePointerId == event.pointer) _handlePointerId = null;
+          _tapDownPos = null;
+          _tapDownId = null;
           if (!locked && _dragSnapshotTaken) {
             if (!_multiSelect &&
                 (e.type != 'image' || _activeTool != 'photo')) {
@@ -3637,6 +4362,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         onPointerCancel: (event) => setState(() {
           _cropPointers.remove(event.pointer);
           _interacting = false;
+          _tapDownPos = null;
+          _tapDownId = null;
+          if (_handlePointerId == event.pointer) _handlePointerId = null;
         }),
         child: GestureDetector(
           onDoubleTap: locked || _multiSelect
@@ -3705,80 +4433,126 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                       ),
                     ),
                   ),
+                // Resize handles: corner (dono), right (width),
+                // bottom (height). Handle drag box-move/crop-pan se
+                // alag hai (_resizing + _handlePointerId guard).
                 if (isPrimary &&
                     !locked &&
                     !_multiSelect &&
-                    !_hideChromeForExport)
-                  Positioned(
-                    right: -15,
-                    bottom: -15,
-                    child: Listener(
-                      behavior: HitTestBehavior.opaque,
-                      onPointerDown: (_) {
-                        _pushUndo();
-                        setState(() {
-                          _resizing = true;
-                          _interacting = true;
-                        });
-                      },
-                      onPointerMove: (event) {
-                        setState(() {
-                          final minH =
-                              e.type == 'line' ||
-                                  dt.shapeKindOf(e) == dt.ShapeKind.line
-                              ? 3.0
-                              : 24.0;
-                          e.width = (e.width + event.delta.dx / scale).clamp(
-                            40,
-                            math.max(40, _page.width - _margin - e.x),
-                          );
-                          e.height = (e.height + event.delta.dy / scale).clamp(
-                            minH,
-                            math.max(minH, _page.height - _margin - e.y),
-                          );
-                        });
-                      },
-                      onPointerUp: (_) {
-                        // Resize chhorne par width column span par snap.
-                        e.width = snapBoxWidth(
-                          x: e.x,
-                          width: e.width,
-                          guides: columnGuides(
-                            pageWidth: _page.width,
-                            margin: _margin,
-                            columns: _columns,
-                          ),
-                        );
-                        _snapAndClamp(e);
-                        _project.touch();
-                        setState(() {
-                          _resizing = false;
-                          _interacting = false;
-                        });
-                      },
-                      onPointerCancel: (_) => setState(() {
-                        _resizing = false;
-                        _interacting = false;
-                      }),
-                      child: Container(
-                        width: 30,
-                        height: 30,
-                        decoration: BoxDecoration(
-                          color: scheme.primary,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2),
-                        ),
-                        child: Icon(
-                          Icons.open_in_full,
-                          size: 15,
-                          color: scheme.onPrimary,
-                        ),
-                      ),
-                    ),
+                    !_hideChromeForExport) ...[
+                  _resizeHandle(
+                    e,
+                    scale,
+                    mode: 'width',
+                    icon: Icons.swap_horiz,
+                    right: -14,
+                    top: e.height * scale / 2 - 14,
                   ),
+                  _resizeHandle(
+                    e,
+                    scale,
+                    mode: 'height',
+                    icon: Icons.swap_vert,
+                    left: e.width * scale / 2 - 14,
+                    bottom: -14,
+                  ),
+                  _resizeHandle(
+                    e,
+                    scale,
+                    mode: 'both',
+                    icon: Icons.open_in_full,
+                    right: -14,
+                    bottom: -14,
+                  ),
+                ],
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  /// Ek resize handle (mode: 'both' | 'width' | 'height').
+  Widget _resizeHandle(
+    PageElement e,
+    double scale, {
+    required String mode,
+    required IconData icon,
+    double? left,
+    double? top,
+    double? right,
+    double? bottom,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Positioned(
+      left: left,
+      top: top,
+      right: right,
+      bottom: bottom,
+      child: Listener(
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (event) {
+          _handlePointerId = event.pointer;
+          _pushUndo();
+          setState(() {
+            _resizing = true;
+            _interacting = true;
+          });
+        },
+        onPointerMove: (event) {
+          setState(() {
+            final minH =
+                e.type == 'line' || dt.shapeKindOf(e) == dt.ShapeKind.line
+                ? 3.0
+                : 24.0;
+            if (mode != 'height') {
+              e.width = (e.width + event.delta.dx / scale).clamp(
+                40,
+                math.max(40, _page.width - _margin - e.x),
+              );
+            }
+            if (mode != 'width') {
+              e.height = (e.height + event.delta.dy / scale).clamp(
+                minH,
+                math.max(minH, _page.height - _margin - e.y),
+              );
+            }
+          });
+        },
+        onPointerUp: (_) {
+          // Resize chhorne par width column span par snap.
+          if (mode != 'height') {
+            e.width = snapBoxWidth(
+              x: e.x,
+              width: e.width,
+              guides: columnGuides(
+                pageWidth: _page.width,
+                margin: _margin,
+                columns: _columns,
+              ),
+            );
+          }
+          _snapAndClamp(e);
+          _project.touch();
+          setState(() {
+            _resizing = false;
+            _interacting = false;
+          });
+        },
+        onPointerCancel: (_) => setState(() {
+          _resizing = false;
+          _interacting = false;
+        }),
+        child: Container(
+          width: 28,
+          height: 28,
+          decoration: BoxDecoration(
+            color: scheme.primary,
+            shape: BoxShape.circle,
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+          child: Icon(icon, size: 14, color: scheme.onPrimary),
         ),
       ),
     );
@@ -3802,6 +4576,93 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       shadowBlur: base.shadowBlur * scale,
       shadowDx: base.shadowDx * scale,
       shadowDy: base.shadowDy * scale,
+    );
+  }
+
+  /// Canvas text with every bottom-strip effect: font family/style
+  /// (bold/italic/underline), text colour, line highlight (marker
+  /// behind each line), outline (stroke) and shadow. Box background,
+  /// border and shadow/outline keys are the same ones PDF export
+  /// already renders; italic/underline/highlight live in `extra`.
+  Widget _styledText(
+    PageElement e,
+    double scale,
+    String text, {
+    TextAlign? align,
+    int? maxLines,
+    TextOverflow? overflow,
+    int? colorOverride,
+    int? fontWeightOverride,
+  }) {
+    final style = _elementStyle(e, scale);
+    final italic = e.extra['italic'] == true;
+    final underline = e.extra['underline'] == true;
+    final highlightMode = e.extra['highlightMode']?.toString();
+    final highlight = highlightMode == 'line'
+        ? Color((e.extra['highlightColorValue'] as num?)?.toInt() ?? 0xFFFFFF00)
+        : null;
+    TextStyle ts({bool stroke = false}) => TextStyle(
+      fontFamily: style.fontFamily,
+      fontFamilyFallback: const [
+        'Noto Nastaliq Urdu',
+        'Gulzar',
+        'Noto Naskh Arabic',
+      ],
+      fontSize: style.fontSize,
+      fontWeight:
+          FontWeight.values[(((fontWeightOverride ?? style.fontWeight) ~/ 100) -
+                  1)
+              .clamp(0, 8)],
+      fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+      decoration: underline ? TextDecoration.underline : null,
+      decorationColor: Color(colorOverride ?? style.colorValue),
+      color: stroke ? null : Color(colorOverride ?? style.colorValue),
+      backgroundColor: stroke ? null : highlight,
+      foreground: stroke
+          ? (Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = style.strokeWidth * 2
+              ..color = Color(style.strokeColorValue))
+          : null,
+      height: style.lineHeight,
+      letterSpacing: style.letterSpacing,
+      shadows:
+          !stroke &&
+              (style.shadowBlur > 0 ||
+                  style.shadowDx != 0 ||
+                  style.shadowDy != 0)
+          ? [
+              Shadow(
+                color: Color(style.shadowColorValue),
+                blurRadius: style.shadowBlur,
+                offset: Offset(style.shadowDx, style.shadowDy),
+              ),
+            ]
+          : null,
+    );
+    final direction = e.isRtl ? TextDirection.rtl : TextDirection.ltr;
+    final fill = Text(
+      text,
+      textAlign: align,
+      maxLines: maxLines,
+      overflow: overflow,
+      textDirection: direction,
+      style: ts(),
+    );
+    if (style.strokeWidth <= 0) return fill;
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Text(
+          text,
+          textAlign: align,
+          maxLines: maxLines,
+          overflow: overflow,
+          textDirection: direction,
+          style: ts(stroke: true),
+        ),
+        fill,
+      ],
     );
   }
 
@@ -3853,7 +4714,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   Widget _tableContent(PageElement e, double scale) {
     final rows = parseTableRows(e.text);
     return Container(
-      decoration: _presetDecoration(e, scale, color: Colors.white),
+      decoration: _presetDecoration(
+        e,
+        scale,
+        color: e.backgroundColorValue == null
+            ? Colors.white
+            : Color(e.backgroundColorValue!),
+      ),
       child: Column(
         children: [
           for (var r = 0; r < rows.length; r++)
@@ -3876,25 +4743,14 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                         ),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text(
+                          child: _styledText(
+                            e,
+                            scale,
                             rows[r][c],
                             maxLines: 1,
-                            textDirection: TextDirection.rtl,
-                            style: TextStyle(
-                              fontFamily: e.fontFamily,
-                              fontFamilyFallback: const [
-                                'Noto Nastaliq Urdu',
-                                'Gulzar',
-                                'Noto Naskh Arabic',
-                              ],
-                              fontSize: math.max(8, e.fontSize * scale),
-                              fontWeight: r == 0
-                                  ? FontWeight.w800
-                                  : FontWeight.w500,
-                              color: r == 0
-                                  ? Colors.white
-                                  : Color(e.colorValue),
-                            ),
+                            align: TextAlign.center,
+                            colorOverride: r == 0 ? 0xFFFFFFFF : null,
+                            fontWeightOverride: r == 0 ? 800 : null,
                           ),
                         ),
                       ),
@@ -3938,7 +4794,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 if (_project.issueNumber.isNotEmpty)
                   'شمارہ ${_project.issueNumber}',
                 if (_project.price.isNotEmpty) _project.price,
-                _isA3 ? 'A3' : 'A4',
+                _pageSizeShortLabel,
               ].join(' • ');
         final fg = Color(e.colorValue);
         return Container(
@@ -3958,7 +4814,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             children: [
               FittedBox(
                 fit: BoxFit.scaleDown,
-                child: _elementStyle(e, scale).buildText(
+                child: _styledText(
+                  e,
+                  scale,
                   e.text.isEmpty ? 'روزنامہ نگراں' : e.text,
                   maxLines: 1,
                   align: TextAlign.center,
@@ -4125,21 +4983,37 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           child: photoChild,
         );
       case 'shape':
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            CustomPaint(painter: _ShapePainter(e, scale)),
-            if (e.text.trim().isNotEmpty)
-              Center(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 8 * scale),
-                  child: _elementStyle(
-                    e,
-                    scale,
-                  ).buildText(e.text, align: TextAlign.center),
-                ),
-              ),
-          ],
+        return _withBorder(
+          e,
+          scale,
+          Container(
+            decoration: BoxDecoration(
+              border: borderPresetOf(e).width > 0
+                  ? Border.all(
+                      color: Color(borderPresetOf(e).colorValue),
+                      width: math.max(1, borderPresetOf(e).width * scale),
+                    )
+                  : null,
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CustomPaint(painter: _ShapePainter(e, scale)),
+                if (e.text.trim().isNotEmpty)
+                  Center(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 8 * scale),
+                      child: _styledText(
+                        e,
+                        scale,
+                        e.text,
+                        align: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         );
       case 'line':
         final lineGradient = dt.gradientOf(e);
@@ -4169,16 +5043,21 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             decoration: _presetDecoration(
               e,
               scale,
-              color: Color(e.backgroundColorValue ?? 0xFFB71C1C),
+              color: e.backgroundColorValue == null
+                  ? null
+                  : Color(e.backgroundColorValue!),
             ),
             alignment: Alignment.center,
             padding: EdgeInsets.symmetric(horizontal: insetOf(e) * scale),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: _elementStyle(
+              child: _styledText(
                 e,
                 scale,
-              ).buildText(e.text, maxLines: 1, align: TextAlign.center),
+                e.text,
+                maxLines: 1,
+                align: TextAlign.center,
+              ),
             ),
           ),
         );
@@ -4199,15 +5078,15 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             child: e.extra['autoFit'] == true
                 ? FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: _elementStyle(
+                    child: _styledText(
                       e,
                       scale,
-                    ).buildText(e.text, maxLines: 1, align: _textAlign(e)),
+                      e.text,
+                      maxLines: 1,
+                      align: _textAlign(e),
+                    ),
                   )
-                : _elementStyle(
-                    e,
-                    scale,
-                  ).buildText(e.text, align: _textAlign(e)),
+                : _styledText(e, scale, e.text, align: _textAlign(e)),
           ),
         );
       case 'table':
@@ -4236,7 +5115,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                   height: seg.height * scale,
                   child: Padding(
                     padding: EdgeInsets.all(insetOf(e) * scale),
-                    child: _elementStyle(e, scale).buildText(
+                    child: _styledText(
+                      e,
+                      scale,
                       seg.text,
                       align: _textAlign(e),
                       overflow: TextOverflow.clip,
@@ -4248,7 +5129,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         } else {
           body = Padding(
             padding: EdgeInsets.all(insetOf(e) * scale),
-            child: _elementStyle(e, scale).buildText(
+            child: _styledText(
+              e,
+              scale,
               shown,
               align: _textAlign(e),
               overflow: TextOverflow.clip,

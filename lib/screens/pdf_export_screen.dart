@@ -22,38 +22,109 @@ class PdfExportScreen extends StatefulWidget {
 }
 
 class _PdfExportScreenState extends State<PdfExportScreen> {
-  late String _size; // 'A3' | 'A4' — page size se auto
+  // 'auto' | preset id ('broadsheet'|'tabloid'|'berliner'|'a3'|'a4')
+  // | 'custom' — default page size se auto-detect hota hai.
+  late String _size;
+  late final TextEditingController _customWidth;
+  late final TextEditingController _customHeight;
+
+  /// True when every page can share one export sheet: same preset
+  /// (orientation may differ — format orients per page), or custom
+  /// pages with identical dimensions. Two custom pages of different
+  /// sizes must NOT share: defaulting to 'custom' would force the
+  /// first page's mm onto all of them, so those default to Auto.
+  static bool _sameSheet(List<NewspaperPage> pages) {
+    if (pages.isEmpty) return false;
+    final first = pages.first;
+    return pages.every(
+      (p) =>
+          p.sizeId == first.sizeId &&
+          (first.sizeId != PageSizes.customId ||
+              ((p.width - first.width).abs() < 0.5 &&
+                  (p.height - first.height).abs() < 0.5)),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    final pages = widget.project?.pages;
-    final first = (pages == null || pages.isEmpty) ? null : pages.first;
-    _size = (first != null && (first.width > 1200 || first.height > 1200))
-        ? 'A3'
-        : 'A4';
+    final pages = widget.project?.pages ?? const <NewspaperPage>[];
+    final first = pages.isEmpty ? null : pages.first;
+    _size = first == null
+        ? PageSizes.a4.id
+        : (_sameSheet(pages) ? first.sizeId : PageSizes.autoId);
+    _customWidth = TextEditingController(
+      text: first == null ? '210' : PageSizes.formatMm(first.widthMm),
+    );
+    _customHeight = TextEditingController(
+      text: first == null ? '297' : PageSizes.formatMm(first.heightMm),
+    );
+  }
+
+  @override
+  void dispose() {
+    _customWidth.dispose();
+    _customHeight.dispose();
+    super.dispose();
   }
 
   bool _busy = false;
   String? _status;
 
+  double? get _customWidthMm => double.tryParse(_customWidth.text.trim());
+  double? get _customHeightMm => double.tryParse(_customHeight.text.trim());
+
+  bool get _customValid {
+    final w = _customWidthMm;
+    final h = _customHeightMm;
+    return w != null &&
+        h != null &&
+        w >= PageSizes.minCustomMm &&
+        w <= PageSizes.maxCustomMm &&
+        h >= PageSizes.minCustomMm &&
+        h <= PageSizes.maxCustomMm;
+  }
+
+  bool get _canExport =>
+      widget.project != null &&
+      !_busy &&
+      (_size != PageSizes.customId || _customValid);
+
   PdfPageFormat get _format {
     final project = widget.project;
+    if (_size == PageSizes.customId && _customValid) {
+      return PdfExportService.formatForCustomMm(
+        _customWidthMm!,
+        _customHeightMm!,
+      );
+    }
     if (project == null || project.pages.isEmpty) {
-      return _size == 'A3' ? PdfPageFormat.a3 : PdfPageFormat.a4;
+      return PdfPageFormat.a4;
     }
     return PdfExportService.formatFor(project.pages.first, _size);
   }
 
-  Future<Uint8List> _buildPdf() =>
-      PdfExportService.buildPdf(widget.project!, size: _size);
+  Future<Uint8List> _buildPdf() => PdfExportService.buildPdf(
+    widget.project!,
+    size: _size,
+    customWidthMm: _size == PageSizes.customId ? _customWidthMm : null,
+    customHeightMm: _size == PageSizes.customId ? _customHeightMm : null,
+  );
+
+  String get _sizeFileLabel => switch (_size) {
+    PageSizes.autoId => 'Auto',
+    PageSizes.customId =>
+      'Custom_${PageSizes.formatMm(_customWidthMm ?? 0)}x'
+          '${PageSizes.formatMm(_customHeightMm ?? 0)}mm',
+    _ => PageSizes.byId(_size)?.label ?? _size,
+  };
 
   String get _filename {
     final safe = (widget.project?.title ?? 'newspaper')
         .replaceAll(RegExp(r'[^\w\- ]'), '')
         .trim()
         .replaceAll(' ', '_');
-    return '${safe.isEmpty ? 'newspaper' : safe}_$_size.pdf';
+    return '${safe.isEmpty ? 'newspaper' : safe}_$_sizeFileLabel.pdf';
   }
 
   Future<void> _share() async {
@@ -119,18 +190,91 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
           ],
           const SizedBox(height: 20),
           Text('Page size', style: theme.textTheme.titleMedium),
+          if (project != null && project.pages.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              _sameSheet(project.pages)
+                  ? 'Page: ${project.pages.first.sizeLabel} • '
+                        '${project.pages.first.sizeDimensionLabel} • '
+                        '${project.pages.first.orientationLabel}'
+                  : 'Pages ke sizes mukhtalif hain — Auto har page ko '
+                        'us ke apne size par export karega.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ],
           const SizedBox(height: 8),
-          SegmentedButton<String>(
-            segments: const [
-              ButtonSegment(value: 'A4', label: Text('A4')),
-              ButtonSegment(value: 'A3', label: Text('A3')),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ChoiceChip(
+                label: const Text('Auto (page size)'),
+                selected: _size == PageSizes.autoId,
+                onSelected: (_) => setState(() => _size = PageSizes.autoId),
+              ),
+              for (final preset in PageSizes.presets)
+                ChoiceChip(
+                  label: Text(preset.labelWithDimensions),
+                  selected: _size == preset.id,
+                  onSelected: (_) => setState(() => _size = preset.id),
+                ),
+              ChoiceChip(
+                label: const Text('Custom'),
+                selected: _size == PageSizes.customId,
+                onSelected: (_) => setState(() => _size = PageSizes.customId),
+              ),
             ],
-            selected: {_size},
-            onSelectionChanged: (s) => setState(() => _size = s.first),
           ),
+          if (_size == PageSizes.customId) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _customWidth,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: 'Width (mm)',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: _customHeight,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      border: OutlineInputBorder(),
+                      labelText: 'Height (mm)',
+                    ),
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _customValid
+                  ? 'Custom sheet: '
+                        '${PageSizes.formatMm(_customWidthMm!)}×'
+                        '${PageSizes.formatMm(_customHeightMm!)} mm'
+                  : 'Har side ${PageSizes.minCustomMm.toInt()}–'
+                        '${PageSizes.maxCustomMm.toInt()} mm ke darmiyan '
+                        'honi chahiye.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: _customValid ? null : theme.colorScheme.error,
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           FilledButton.icon(
-            onPressed: (project == null || _busy) ? null : _share,
+            onPressed: _canExport ? _share : null,
             icon: const Icon(Icons.share_outlined),
             label: Text(
               _busy ? 'PDF ban rahi hai…' : 'PDF bana kar share / save karen',
@@ -138,7 +282,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
           ),
           const SizedBox(height: 12),
           OutlinedButton.icon(
-            onPressed: (project == null || _busy) ? null : _print,
+            onPressed: _canExport ? _print : null,
             icon: const Icon(Icons.print_outlined),
             label: const Text('Print preview'),
           ),

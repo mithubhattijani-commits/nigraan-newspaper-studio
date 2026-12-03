@@ -34,6 +34,7 @@ class _Template {
     required this.description,
     required this.columns,
     required this.a3,
+    this.preset,
     required this.landscape,
     required this.masthead,
     required this.banner,
@@ -46,7 +47,12 @@ class _Template {
   final String name;
   final String description;
   final int columns;
+
+  /// Legacy size flag; [preset] wins when set.
   final bool a3;
+
+  /// Newspaper/A-series preset for this template, if any.
+  final PageSizePreset? preset;
   final bool landscape;
   final String masthead;
   final String banner;
@@ -60,14 +66,65 @@ class _Template {
   final int variant;
   final List<Map<String, dynamic>> remoteElements;
 
-  double get pageWidth => landscape ? (a3 ? 1587 : 1123) : (a3 ? 1123 : 794);
-  double get pageHeight => landscape ? (a3 ? 1123 : 794) : (a3 ? 1587 : 1123);
-  String get sizeLabel => a3 ? 'A3' : 'A4';
+  PageSizePreset get sizePreset => preset ?? (a3 ? PageSizes.a3 : PageSizes.a4);
+  double get pageWidth => sizePreset.widthFor(landscape: landscape);
+  double get pageHeight => sizePreset.heightFor(landscape: landscape);
+  String get sizeLabel => sizePreset.label;
+  String get dimensionLabel => sizePreset.dimensionLabel;
+
+  /// Large-sheet typography (broadsheet/tabloid/berliner/A3).
+  bool get isLarge => a3 || (preset != null && preset!.id != PageSizes.a4.id);
   String get orientationLabel => landscape ? 'Landscape' : 'Portrait';
   bool get isBaqia => name == 'Editorial';
 }
 
 const List<_Template> _templates = [
+  _Template(
+    name: 'Broadsheet Front Page',
+    description:
+        'Full broadsheet 381×578 mm front page: top-right masthead, '
+        'huge lead headline, 8 dense columns, photos, ad box and '
+        'baqia tags. Sab elements editable hain.',
+    columns: 8,
+    a3: true,
+    preset: PageSizes.broadsheet,
+    landscape: false,
+    masthead: 'روزنامہ نگراں',
+    banner: 'عوام کی آواز',
+    headline: 'عوامی مسائل کے حل کے لیے بڑے فیصلے کا اعلان',
+    accent: Color(0xFF14532D),
+    variant: 0,
+  ),
+  _Template(
+    name: 'Tabloid Front Page',
+    description:
+        'Tabloid 279.4×431.8 mm page: section banner, wide lead '
+        'photo/headline and 5 packed news columns.',
+    columns: 5,
+    a3: false,
+    preset: PageSizes.tabloid,
+    landscape: false,
+    masthead: 'روزنامہ نگراں',
+    banner: 'تازہ ترین خبر',
+    headline: 'اہم پیش رفت، تمام تفصیلات سامنے آ گئیں',
+    accent: Color(0xFFB71C1C),
+    variant: 1,
+  ),
+  _Template(
+    name: 'Berliner Front Page',
+    description:
+        'Berliner 315×470 mm page: briefs rail, 6 columns and '
+        'several photo stories.',
+    columns: 6,
+    a3: true,
+    preset: PageSizes.berliner,
+    landscape: false,
+    masthead: 'روزنامہ نگراں',
+    banner: 'قومی ایڈیشن',
+    headline: 'ملک بھر میں اہم فیصلوں پر عمل درآمد شروع',
+    accent: Color(0xFF0D47A1),
+    variant: 2,
+  ),
   _Template(
     name: 'Front Page — Dense Urdu',
     description:
@@ -240,10 +297,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
   }
 
   Future<void> _saveCurrentAsTemplate() async {
-    final saved = await showSaveTemplateDialog(
-      context,
-      _project.pages.first,
-    );
+    final saved = await showSaveTemplateDialog(context, _project.pages.first);
     if (saved != null) await _loadMine();
   }
 
@@ -360,6 +414,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
                 : t.description,
             columns: t.columns,
             a3: t.a3,
+            preset: PageSizes.byId(t.pageSize),
             landscape: t.landscape,
             masthead: t.masthead,
             banner: t.banner,
@@ -429,7 +484,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     final contentW = w - margin * 2;
     final accentValue = t.accent.toARGB32();
     final colW = (contentW - gutter * (t.columns - 1)) / t.columns;
-    final bodyFont = t.a3 ? 15.0 : 14.0;
+    final bodyFont = t.isLarge ? 15.0 : 14.0;
     final elements = <PageElement>[];
 
     // X of a block spanning [span] columns starting at RTL column [col]
@@ -552,7 +607,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         y: topY,
         width: spanW(mastSpan),
         height: mastH,
-        fontSize: t.a3 ? 72 : 60,
+        fontSize: t.isLarge ? 72 : 60,
         fontWeight: 800,
         alignment: 'center',
         colorValue: 0xFFFFFFFF,
@@ -580,7 +635,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             bw,
             mastH * 0.42,
             _nextHeadline(),
-            t.a3 ? 23 : 20,
+            t.isLarge ? 23 : 20,
             blackStrip: i == 1,
           ),
           textEl(
@@ -627,7 +682,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         spanW(leadSpan),
         leadHeadH,
         t.headline,
-        t.a3 ? 62 : 52,
+        t.isLarge ? 62 : 52,
       ),
     );
     // Summary / key-points box beside the lead headline (left side).
@@ -726,12 +781,23 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     final modulesY = leadBodyY + leadBodyH + 40;
     const bottomStripH = 36.0;
     final modulesBottom = h - 54 - bottomStripH - 10;
-    final rows = t.isBaqia ? 5 : (t.a3 ? 4 : 3);
+    final rows = t.isBaqia ? 5 : (t.isLarge ? 4 : 3);
     final rowH = (modulesBottom - modulesY) / rows;
 
     // Column-span patterns per row (RTL order), rotated for variety.
     List<int> patternFor(int row) {
       final patterns = switch (t.columns) {
+        8 => const [
+          [2, 2, 2, 2],
+          [4, 4],
+          [3, 2, 3],
+          [2, 4, 2],
+        ],
+        7 => const [
+          [2, 3, 2],
+          [3, 4],
+          [2, 2, 3],
+        ],
         6 => const [
           [2, 2, 2],
           [3, 3],
@@ -1801,8 +1867,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
       if (confirmed != true || !mounted) return;
     }
     setState(() {
-      page.width = t.pageWidth;
-      page.height = t.pageHeight;
+      page.applyPageSize(t.sizePreset, landscape: t.landscape);
       page.elements = t.remoteElements.isEmpty
           ? _buildElements(t)
           : t.remoteElements.map((e) {
@@ -1949,8 +2014,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                '${t.sizeLabel} • ${t.orientationLabel} • '
-                '${t.elementCount} elements',
+                '${t.sizeLabel} • ${t.dimensionLabel} • '
+                '${t.orientationLabel} • ${t.elementCount} elements',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const Spacer(),
@@ -2014,6 +2079,10 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
               children: [
                 Chip(
                   label: Text(t.sizeLabel),
+                  visualDensity: VisualDensity.compact,
+                ),
+                Chip(
+                  label: Text(t.dimensionLabel),
                   visualDensity: VisualDensity.compact,
                 ),
                 Chip(

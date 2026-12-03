@@ -41,6 +41,7 @@ class RemoteTemplate {
     this.description = '',
     this.columns = 6,
     this.a3 = true,
+    this.pageSize = '',
     this.landscape = false,
     this.masthead = 'روزنامہ نگراں',
     this.banner = 'عوام کی آواز',
@@ -52,6 +53,11 @@ class RemoteTemplate {
   final String name, description, masthead, banner, headline;
   final int columns, accentValue, variant;
   final bool a3, landscape;
+
+  /// Optional preset id ('broadsheet'|'tabloid'|'berliner'|'a3'|'a4');
+  /// empty = legacy [a3] flag decides. Unknown ids are ignored by
+  /// the templates screen (falls back to [a3]).
+  final String pageSize;
   final List<Map<String, dynamic>> elements;
 
   factory RemoteTemplate.fromJson(Map<String, dynamic> j) => RemoteTemplate(
@@ -59,6 +65,7 @@ class RemoteTemplate {
     description: _s(j['description'], '', 300),
     columns: _i(j['columns'], 6, 1, 8),
     a3: _b(j['a3'], true),
+    pageSize: _s(j['pageSize'] ?? j['size'], '', 20),
     landscape: _b(j['landscape'], false),
     masthead: _s(j['masthead'], 'روزنامہ نگراں', 80),
     banner: _s(j['banner'], 'عوام کی آواز', 80),

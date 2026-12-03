@@ -29,11 +29,16 @@ class UserTemplate {
   DateTime updatedAt;
 
   int get elementCount => page.elements.length;
-  bool get isA3 =>
-      (page.width > page.height ? page.width : page.height) > 1200;
-  bool get isLandscape => page.width > page.height;
-  String get sizeLabel => isA3 ? 'A3' : 'A4';
-  String get orientationLabel => isLandscape ? 'Landscape' : 'Portrait';
+
+  /// Legacy check kept for old callers: true for A3 and anything
+  /// larger (broadsheet/tabloid/berliner included). Prefer
+  /// [sizeLabel]/[sizePreset] for display.
+  bool get isA3 => (page.width > page.height ? page.width : page.height) > 1200;
+  bool get isLandscape => page.isLandscape;
+  PageSizePreset get sizePreset => page.sizePreset;
+  String get sizeLabel => page.sizeLabel;
+  String get dimensionLabel => page.sizeDimensionLabel;
+  String get orientationLabel => page.orientationLabel;
 
   Map<String, dynamic> toJson() => {
     'id': id,

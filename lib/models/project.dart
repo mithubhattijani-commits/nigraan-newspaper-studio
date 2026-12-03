@@ -22,6 +22,211 @@ abstract final class PageElementType {
 String newId(String prefix) =>
     '$prefix-${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}';
 
+/// A named page size (portrait dimensions).
+///
+/// [width]/[height] are page units at 96 dpi — the same units
+/// [NewspaperPage.width]/[NewspaperPage.height] and every element
+/// coordinate already use, so existing projects need no migration.
+/// A4 stays exactly 794x1123 and A3 exactly 1123x1587 (the legacy
+/// rounded values); the newspaper sizes are the rounded 96-dpi
+/// equivalents of their millimetre dimensions. [widthMm]/[heightMm]
+/// carry the exact physical size for labels and PDF export.
+class PageSizePreset {
+  const PageSizePreset({
+    required this.id,
+    required this.label,
+    required this.widthMm,
+    required this.heightMm,
+    required this.width,
+    required this.height,
+  });
+
+  /// Stable id stored/passed around as a plain string:
+  /// 'broadsheet' | 'tabloid' | 'berliner' | 'a3' | 'a4' | 'custom'.
+  final String id;
+  final String label;
+
+  /// Exact physical portrait size in millimetres.
+  final double widthMm, heightMm;
+
+  /// Portrait size in page units @96 dpi (rounded, legacy-compatible).
+  final double width, height;
+
+  bool get isCustom => id == PageSizes.customId;
+
+  /// e.g. '381×578 mm' (portrait dimensions, as entered for custom).
+  String get dimensionLabel =>
+      '${PageSizes.formatMm(widthMm)}×${PageSizes.formatMm(heightMm)} mm';
+
+  /// e.g. 'Broadsheet • 381×578 mm'.
+  String get labelWithDimensions => '$label • $dimensionLabel';
+
+  double widthFor({bool landscape = false}) => landscape ? height : width;
+  double heightFor({bool landscape = false}) => landscape ? width : height;
+
+  /// True when page units [w]x[h] are this size in either orientation
+  /// (within [tolerance] units, so unrounded mm conversions match too).
+  bool matches(double w, double h, {double tolerance = 2}) =>
+      ((w - width).abs() <= tolerance && (h - height).abs() <= tolerance) ||
+      ((w - height).abs() <= tolerance && (h - width).abs() <= tolerance);
+
+  @override
+  String toString() => 'PageSizePreset($id, $dimensionLabel)';
+}
+
+/// Page-size presets and conversions. [NewspaperPage.width]/height in
+/// page units @96 dpi remain the single source of truth — no size id
+/// is persisted, so a page resized by hand is simply re-detected (or
+/// reported as Custom) from its dimensions.
+abstract final class PageSizes {
+  static const String customId = 'custom';
+
+  /// Export size meaning "each page at its own physical size".
+  static const String autoId = 'auto';
+
+  static const double unitsPerMm = 96 / 25.4;
+  static const double mmPerUnit = 25.4 / 96;
+
+  /// Feasible custom range per side, in millimetres.
+  static const double minCustomMm = 50;
+  static const double maxCustomMm = 1000;
+
+  /// Broadsheet 381×578 mm = 1440×2185 units.
+  static const PageSizePreset broadsheet = PageSizePreset(
+    id: 'broadsheet',
+    label: 'Broadsheet',
+    widthMm: 381,
+    heightMm: 578,
+    width: 1440,
+    height: 2185,
+  );
+
+  /// Tabloid 279.4×431.8 mm (11×17 in) = 1056×1632 units.
+  static const PageSizePreset tabloid = PageSizePreset(
+    id: 'tabloid',
+    label: 'Tabloid',
+    widthMm: 279.4,
+    heightMm: 431.8,
+    width: 1056,
+    height: 1632,
+  );
+
+  /// Berliner 315×470 mm = 1191×1776 units.
+  static const PageSizePreset berliner = PageSizePreset(
+    id: 'berliner',
+    label: 'Berliner',
+    widthMm: 315,
+    heightMm: 470,
+    width: 1191,
+    height: 1776,
+  );
+
+  /// A3 297×420 mm = 1123×1587 units (legacy rounded values).
+  static const PageSizePreset a3 = PageSizePreset(
+    id: 'a3',
+    label: 'A3',
+    widthMm: 297,
+    heightMm: 420,
+    width: 1123,
+    height: 1587,
+  );
+
+  /// A4 210×297 mm = 794×1123 units (legacy rounded values, default).
+  static const PageSizePreset a4 = PageSizePreset(
+    id: 'a4',
+    label: 'A4',
+    widthMm: 210,
+    heightMm: 297,
+    width: 794,
+    height: 1123,
+  );
+
+  /// All fixed presets, largest first. Custom has no fixed size; build
+  /// one with [custom] / [customFromUnits].
+  static const List<PageSizePreset> presets = [
+    broadsheet,
+    tabloid,
+    berliner,
+    a3,
+    a4,
+  ];
+
+  static double mmToUnits(double mm) => mm * unitsPerMm;
+  static double unitsToMm(double units) => units * mmPerUnit;
+
+  /// '381' for whole millimetres, '279.4' otherwise.
+  static String formatMm(double mm) {
+    final rounded = mm.roundToDouble();
+    // 0.06 tolerance: legacy custom pages stored rounded units, so
+    // 400mm came back as 400.05 and printed '400.1'.
+    if ((mm - rounded).abs() <= 0.06) return '${rounded.toInt()}';
+    return mm.toStringAsFixed(1);
+  }
+
+  /// Preset for an id/name, case/space/hyphen-insensitive
+  /// ('A3', 'a-3', 'Broadsheet' all work). Returns null for
+  /// 'custom'/'auto'/unknown — those have no fixed dimensions.
+  static PageSizePreset? byId(String? id) {
+    final key = (id ?? '').toLowerCase().replaceAll(RegExp(r'[\s\-_]'), '');
+    for (final p in presets) {
+      if (p.id == key) return p;
+    }
+    return null;
+  }
+
+  /// A custom size from millimetres, clamped to
+  /// [minCustomMm]..[maxCustomMm] per side. Dimensions are kept as
+  /// entered (width may exceed height for a landscape custom page).
+  static PageSizePreset custom({
+    required double widthMm,
+    required double heightMm,
+  }) {
+    final w = widthMm.clamp(minCustomMm, maxCustomMm).toDouble();
+    final h = heightMm.clamp(minCustomMm, maxCustomMm).toDouble();
+    return PageSizePreset(
+      id: customId,
+      label: 'Custom',
+      widthMm: w,
+      heightMm: h,
+      // Exact (unrounded) units so mm round-trips: 300x400mm must
+      // label '300×400 mm', not '300×400.1 mm'. Fixed presets keep
+      // their legacy rounded units.
+      width: mmToUnits(w),
+      height: mmToUnits(h),
+    );
+  }
+
+  /// A custom size describing existing page units [w]x[h] as-is.
+  static PageSizePreset customFromUnits(double w, double h) => PageSizePreset(
+    id: customId,
+    label: 'Custom',
+    widthMm: unitsToMm(w),
+    heightMm: unitsToMm(h),
+    width: w,
+    height: h,
+  );
+
+  /// The preset matching page units [w]x[h] (either orientation),
+  /// or null when the page is a custom size.
+  static PageSizePreset? detect(double w, double h, {double tolerance = 2}) {
+    for (final p in presets) {
+      if (p.matches(w, h, tolerance: tolerance)) return p;
+    }
+    return null;
+  }
+
+  /// [detect], falling back to a Custom preset of the exact size.
+  static PageSizePreset detectOrCustom(double w, double h) =>
+      detect(w, h) ?? customFromUnits(w, h);
+
+  /// e.g. 'Broadsheet', or 'Custom' for unmatched dimensions.
+  static String labelFor(double w, double h) => detectOrCustom(w, h).label;
+
+  /// e.g. '381×578 mm' (physical size, orientation as given).
+  static String dimensionLabelFor(double w, double h) =>
+      '${formatMm(unitsToMm(w))}×${formatMm(unitsToMm(h))} mm';
+}
+
 double _d(Object? v, double f) =>
     v is num ? v.toDouble() : double.tryParse('${v ?? ''}') ?? f;
 int _i(Object? v, int f) =>
@@ -245,7 +450,7 @@ class NewspaperPage {
     required this.id,
     this.name = 'Page 1',
     this.pageNumber = 1,
-    this.width = 794, // A4 @96dpi
+    this.width = 794, // A4 @96dpi (PageSizes.a4)
     this.height = 1123,
     this.backgroundColorValue = 0xFFFFFFFF,
     List<PageElement>? elements,
@@ -253,9 +458,59 @@ class NewspaperPage {
   }) : elements = elements ?? <PageElement>[],
        extra = extra ?? <String, dynamic>{};
 
+  /// A page at a [PageSizePreset] size (portrait unless [landscape]).
+  factory NewspaperPage.sized({
+    required String id,
+    required PageSizePreset preset,
+    bool landscape = false,
+    String name = 'Page 1',
+    int pageNumber = 1,
+    int backgroundColorValue = 0xFFFFFFFF,
+    List<PageElement>? elements,
+    Map<String, dynamic>? extra,
+  }) => NewspaperPage(
+    id: id,
+    name: name,
+    pageNumber: pageNumber,
+    width: preset.widthFor(landscape: landscape),
+    height: preset.heightFor(landscape: landscape),
+    backgroundColorValue: backgroundColorValue,
+    elements: elements,
+    extra: extra == null
+        ? null
+        : (Map<String, dynamic>.of(extra)
+            ..remove('pageSizeId')
+            ..remove('pageWidthMm')
+            ..remove('pageHeightMm')),
+  );
+
+  /// A page at a custom millimetre size (clamped, see [PageSizes.custom]).
+  factory NewspaperPage.customMm({
+    required String id,
+    required double widthMm,
+    required double heightMm,
+    String name = 'Page 1',
+    int pageNumber = 1,
+    int backgroundColorValue = 0xFFFFFFFF,
+    List<PageElement>? elements,
+    Map<String, dynamic>? extra,
+  }) => NewspaperPage.sized(
+    id: id,
+    preset: PageSizes.custom(widthMm: widthMm, heightMm: heightMm),
+    name: name,
+    pageNumber: pageNumber,
+    backgroundColorValue: backgroundColorValue,
+    elements: elements,
+    extra: extra,
+  );
+
   final String id;
   String name;
   int pageNumber;
+
+  /// Page size in units @96 dpi (A4 = 794x1123, broadsheet =
+  /// 1440x2185). These two fields are the whole persisted size;
+  /// preset identity is derived from them, never stored separately.
   double width, height;
   int backgroundColorValue;
   List<PageElement> elements;
@@ -264,6 +519,57 @@ class NewspaperPage {
   String get title => name;
   set title(String v) => name = v;
 
+  bool get isLandscape => width > height;
+  String get orientationLabel => isLandscape ? 'Landscape' : 'Portrait';
+
+  /// Detected preset for this page, or a Custom preset of its exact
+  /// size when the dimensions match no fixed preset.
+  PageSizePreset get sizePreset => PageSizes.detectOrCustom(width, height);
+
+  /// 'broadsheet' | 'tabloid' | 'berliner' | 'a3' | 'a4' | 'custom'.
+  String get sizeId => sizePreset.id;
+
+  /// e.g. 'Broadsheet' / 'A3' / 'Custom'.
+  String get sizeLabel => sizePreset.label;
+
+  /// Physical size as oriented, e.g. '381×578 mm'. Detected presets
+  /// report their exact mm (rounded page units would give 578.1);
+  /// custom pages report their units converted back to mm.
+  String get sizeDimensionLabel =>
+      '${PageSizes.formatMm(widthMm)}×${PageSizes.formatMm(heightMm)} mm';
+
+  double get widthMm {
+    final preset = PageSizes.detect(width, height);
+    if (preset != null) return isLandscape ? preset.heightMm : preset.widthMm;
+    return PageSizes.unitsToMm(width);
+  }
+
+  double get heightMm {
+    final preset = PageSizes.detect(width, height);
+    if (preset != null) return isLandscape ? preset.widthMm : preset.heightMm;
+    return PageSizes.unitsToMm(height);
+  }
+
+  /// Resizes the page to [preset] (keeping elements untouched —
+  /// callers that shrink a page should clamp elements inside, as the
+  /// designer and page manager do).
+  ///
+  /// Also clears the designer's cached size keys
+  /// (`extra['pageSizeId']`/`pageWidthMm`/`pageHeightMm`) so it
+  /// re-derives id + mm from the new width/height instead of showing
+  /// the old size. Width/height stay the single source of truth.
+  void applyPageSize(PageSizePreset preset, {bool landscape = false}) {
+    width = preset.widthFor(landscape: landscape);
+    height = preset.heightFor(landscape: landscape);
+    extra.remove('pageSizeId');
+    extra.remove('pageWidthMm');
+    extra.remove('pageHeightMm');
+  }
+
+  /// Resizes the page to a custom millimetre size, as entered.
+  void applyCustomSizeMm(double widthMm, double heightMm) =>
+      applyPageSize(PageSizes.custom(widthMm: widthMm, heightMm: heightMm));
+
   NewspaperPage copyWith({
     String? name,
     int? pageNumber,
@@ -271,6 +577,7 @@ class NewspaperPage {
     double? height,
     int? backgroundColorValue,
     List<PageElement>? elements,
+    Map<String, dynamic>? extra,
   }) => NewspaperPage(
     id: id,
     name: name ?? this.name,
@@ -279,7 +586,7 @@ class NewspaperPage {
     height: height ?? this.height,
     backgroundColorValue: backgroundColorValue ?? this.backgroundColorValue,
     elements: elements ?? this.elements,
-    extra: Map.of(extra),
+    extra: extra ?? Map.of(this.extra),
   );
 
   NewspaperPage duplicate(int newPageNumber) {
@@ -300,21 +607,27 @@ class NewspaperPage {
     'extra': extra,
   };
 
-  factory NewspaperPage.fromJson(Map<String, dynamic> json) => NewspaperPage(
-    id: _s(json['id'], newId('page')),
-    name: _s(json['name'] ?? json['title'], 'Page 1'),
-    pageNumber: _i(json['pageNumber'], 1),
-    width: _d(json['width'], 794),
-    height: _d(json['height'], 1123),
-    backgroundColorValue: _i(json['backgroundColorValue'], 0xFFFFFFFF),
-    elements: (json['elements'] as List? ?? const [])
-        .whereType<Map>()
-        .map((e) => PageElement.fromJson(Map<String, dynamic>.from(e)))
-        .toList(),
-    extra: json['extra'] is Map
-        ? Map<String, dynamic>.from(json['extra'] as Map)
-        : {},
-  );
+  factory NewspaperPage.fromJson(Map<String, dynamic> json) {
+    // Any positive width/height is kept as-is (broadsheet, custom, …);
+    // missing/corrupt dimensions fall back to legacy A4.
+    final w = _d(json['width'], PageSizes.a4.width);
+    final h = _d(json['height'], PageSizes.a4.height);
+    return NewspaperPage(
+      id: _s(json['id'], newId('page')),
+      name: _s(json['name'] ?? json['title'], 'Page 1'),
+      pageNumber: _i(json['pageNumber'], 1),
+      width: w > 0 ? w : PageSizes.a4.width,
+      height: h > 0 ? h : PageSizes.a4.height,
+      backgroundColorValue: _i(json['backgroundColorValue'], 0xFFFFFFFF),
+      elements: (json['elements'] as List? ?? const [])
+          .whereType<Map>()
+          .map((e) => PageElement.fromJson(Map<String, dynamic>.from(e)))
+          .toList(),
+      extra: json['extra'] is Map
+          ? Map<String, dynamic>.from(json['extra'] as Map)
+          : {},
+    );
+  }
 }
 
 class NewspaperProject {
@@ -362,11 +675,18 @@ class NewspaperProject {
 
   void touch() => updatedAt = DateTime.now();
 
-  NewspaperPage addPage() {
+  /// Adds a page. Without [preset] it inherits the last page's size
+  /// and background (so a broadsheet/custom project stays that size);
+  /// pass a preset (or a [PageSizes.custom] size) to choose explicitly.
+  NewspaperPage addPage({PageSizePreset? preset, bool landscape = false}) {
+    final last = pages.isEmpty ? null : pages.last;
     final p = NewspaperPage(
       id: newId('page'),
       name: 'Page ${pages.length + 1}',
       pageNumber: pages.length + 1,
+      width: preset?.widthFor(landscape: landscape) ?? last?.width ?? 794,
+      height: preset?.heightFor(landscape: landscape) ?? last?.height ?? 1123,
+      backgroundColorValue: last?.backgroundColorValue ?? 0xFFFFFFFF,
     );
     pages.add(p);
     touch();

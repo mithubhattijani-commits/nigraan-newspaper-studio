@@ -38,11 +38,9 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
     }
   }
 
-  String _sizeLabel(NewspaperPage page) {
-    final a3 = math.max(page.width, page.height) > 1200;
-    final landscape = page.width > page.height;
-    return '${a3 ? 'A3' : 'A4'} ${landscape ? 'Landscape' : 'Portrait'}';
-  }
+  String _sizeLabel(NewspaperPage page) =>
+      '${page.sizeLabel} • ${page.sizeDimensionLabel} • '
+      '${page.orientationLabel}';
 
   /// Masthead block at the top-right, like a traditional Urdu daily.
   PageElement _makeMasthead(NewspaperPage page, {int columns = 6}) {
@@ -79,6 +77,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
       name: 'Page ${_project.pages.length + 1}',
       width: last.width,
       height: last.height,
+      backgroundColorValue: last.backgroundColorValue,
     );
     page.elements.add(_makeMasthead(page, columns: columns));
     setState(() {
@@ -96,6 +95,8 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
       name: '${source.name} copy',
       width: source.width,
       height: source.height,
+      backgroundColorValue: source.backgroundColorValue,
+      extra: Map.of(source.extra),
       elements: source.elements.map((e) {
         final json = e.toJson()..['id'] = _newId(e.type);
         return PageElement.fromJson(json);
@@ -174,6 +175,153 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
       page.name = result;
       _project.touch();
     });
+  }
+
+  /// Page size badalna: fixed presets (broadsheet/tabloid/berliner/
+  /// A3/A4) ya custom mm. Orientation page ki maujooda rehti hai jab
+  /// tak toggle na badlen; elements designer ki tarah page ke andar
+  /// clamp ho jate hain (scale nahi hote).
+  Future<void> _changePageSize(int index) async {
+    final page = _project.pages[index];
+    var selectedId = page.sizeId;
+    var landscape = page.isLandscape;
+    final widthController = TextEditingController(
+      text: PageSizes.formatMm(page.widthMm),
+    );
+    final heightController = TextEditingController(
+      text: PageSizes.formatMm(page.heightMm),
+    );
+    final result = await showDialog<({PageSizePreset preset, bool landscape})>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final customW = double.tryParse(widthController.text.trim());
+          final customH = double.tryParse(heightController.text.trim());
+          final customValid =
+              customW != null &&
+              customH != null &&
+              customW >= PageSizes.minCustomMm &&
+              customW <= PageSizes.maxCustomMm &&
+              customH >= PageSizes.minCustomMm &&
+              customH <= PageSizes.maxCustomMm;
+          final canApply = selectedId != PageSizes.customId || customValid;
+          return AlertDialog(
+            title: const Text('Page size'),
+            content: SingleChildScrollView(
+              child: RadioGroup<String>(
+                groupValue: selectedId,
+                onChanged: (v) => setDialogState(() => selectedId = v!),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final preset in PageSizes.presets)
+                      RadioListTile<String>(
+                        value: preset.id,
+                        title: Text(preset.label),
+                        subtitle: Text(preset.dimensionLabel),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                      ),
+                    RadioListTile<String>(
+                      value: PageSizes.customId,
+                      title: const Text('Custom'),
+                      subtitle: Text(
+                        'Har side ${PageSizes.minCustomMm.toInt()}–'
+                        '${PageSizes.maxCustomMm.toInt()} mm',
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                    ),
+                    if (selectedId == PageSizes.customId)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: widthController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                border: OutlineInputBorder(),
+                                labelText: 'Width (mm)',
+                              ),
+                              onChanged: (_) => setDialogState(() {}),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: TextField(
+                              controller: heightController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: const InputDecoration(
+                                border: OutlineInputBorder(),
+                                labelText: 'Height (mm)',
+                              ),
+                              onChanged: (_) => setDialogState(() {}),
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      SwitchListTile(
+                        value: landscape,
+                        onChanged: (v) => setDialogState(() => landscape = v),
+                        title: const Text('Landscape'),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: canApply
+                    ? () => Navigator.pop(context, (
+                        preset: selectedId == PageSizes.customId
+                            ? PageSizes.custom(
+                                widthMm: customW!,
+                                heightMm: customH!,
+                              )
+                            : PageSizes.byId(selectedId)!,
+                        // Custom dimensions as entered hain.
+                        landscape: selectedId == PageSizes.customId
+                            ? false
+                            : landscape,
+                      ))
+                    : null,
+                child: const Text('Apply'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    widthController.dispose();
+    heightController.dispose();
+    if (result == null || !mounted) return;
+    setState(() {
+      page.applyPageSize(result.preset, landscape: result.landscape);
+      for (final e in page.elements) {
+        e.width = math.min(e.width, math.max(1, page.width - 16));
+        e.height = math.min(e.height, math.max(1, page.height - 16));
+        e.x = e.x.clamp(0, math.max(0, page.width - e.width));
+        e.y = e.y.clamp(0, math.max(0, page.height - e.height));
+      }
+      _project.touch();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${page.name}: ${_sizeLabel(page)}')),
+    );
   }
 
   void _movePage(int index, int delta) {
@@ -343,6 +491,8 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
                       switch (value) {
                         case 'rename':
                           _renamePage(index);
+                        case 'size':
+                          _changePageSize(index);
                         case 'duplicate':
                           _duplicatePage(index);
                         case 'up':
@@ -366,6 +516,13 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
                         child: ListTile(
                           leading: Icon(Icons.copy_outlined),
                           title: Text('Duplicate'),
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: 'size',
+                        child: ListTile(
+                          leading: Icon(Icons.aspect_ratio_outlined),
+                          title: Text('Page size'),
                         ),
                       ),
                       PopupMenuItem(

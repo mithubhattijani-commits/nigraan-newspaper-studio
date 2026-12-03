@@ -41,14 +41,54 @@ class PdfExportService {
     );
   }
 
-  static PdfPageFormat formatFor(NewspaperPage page, String size) {
-    final base = size == 'A3' ? PdfPageFormat.a3 : PdfPageFormat.a4;
+  /// PDF format for a fixed [preset] at its exact physical size,
+  /// oriented to match [page] (a landscape page gets a landscape
+  /// sheet). A3/A4 keep the `pdf` package's exact constants.
+  static PdfPageFormat formatForPreset(
+    NewspaperPage page,
+    PageSizePreset preset,
+  ) {
+    final (double w, double h) = switch (preset.id) {
+      'a3' => (PdfPageFormat.a3.width, PdfPageFormat.a3.height),
+      'a4' => (PdfPageFormat.a4.width, PdfPageFormat.a4.height),
+      _ => (
+        preset.widthMm * PdfPageFormat.mm,
+        preset.heightMm * PdfPageFormat.mm,
+      ),
+    };
     final landscape = page.width > page.height;
+    return PdfPageFormat(landscape ? h : w, landscape ? w : h, marginAll: 0);
+  }
+
+  /// PDF format at the page's own physical size (units @96 dpi →
+  /// points), exactly as designed. This is what makes broadsheet,
+  /// tabloid, berliner and custom pages print at true size.
+  static PdfPageFormat formatForPage(NewspaperPage page) =>
+      PdfPageFormat(page.width * 72 / 96, page.height * 72 / 96, marginAll: 0);
+
+  /// PDF format for an explicit custom millimetre size, as entered
+  /// (clamped to [PageSizes.minCustomMm]..[PageSizes.maxCustomMm]).
+  static PdfPageFormat formatForCustomMm(double widthMm, double heightMm) {
+    final preset = PageSizes.custom(widthMm: widthMm, heightMm: heightMm);
     return PdfPageFormat(
-      landscape ? base.height : base.width,
-      landscape ? base.width : base.height,
+      preset.widthMm * PdfPageFormat.mm,
+      preset.heightMm * PdfPageFormat.mm,
       marginAll: 0,
     );
+  }
+
+  /// Resolves an export [size] for [page]. Accepts preset ids/names
+  /// ('broadsheet', 'tabloid', 'berliner', 'A3', 'A4', any case) plus
+  /// 'auto'/'custom'/'page' for the page's own physical size.
+  /// Unknown values also fall back to the page's own size instead of
+  /// silently shrinking everything onto A4.
+  static PdfPageFormat formatFor(NewspaperPage page, String size) {
+    final key = size.toLowerCase().replaceAll(RegExp(r'[\s\-_]'), '');
+    if (key == PageSizes.autoId || key == PageSizes.customId || key == 'page') {
+      return formatForPage(page);
+    }
+    final preset = PageSizes.byId(size);
+    return preset == null ? formatForPage(page) : formatForPreset(page, preset);
   }
 
   static double _num(Object? v, double fallback) =>
@@ -173,6 +213,19 @@ class PdfExportService {
 
   /// Rasterises one text block with correct Urdu shaping at print
   /// resolution, sized exactly to its PDF box.
+  ///
+  /// Mirrors the designer's canvas text: bold/italic/underline,
+  /// line highlight (`highlightMode == 'line'` marker behind each
+  /// line; `'bg'` is the box background, handled by the container
+  /// decoration), outline stroke and shadow. [applyTextEffects] /
+  /// [applyOutlineShadow] turn those off for the plain texts the
+  /// designer renders without them (masthead date line, photo
+  /// caption, placeholder).
+  ///
+  /// The raster is padded by a bleed margin and positioned back over
+  /// the box with overflow visible, so outline/shadow/italic glyph
+  /// overhang is not clipped at the box edge (the designer canvas
+  /// lets it spill too). Layout size stays exactly the box.
   static Future<pw.Widget> _styledText(
     PageElement e,
     double scale,
@@ -182,11 +235,17 @@ class PdfExportService {
     TextAlign? align,
     double? fontSize,
     int? colorValue,
+    int? fontWeight,
+    double? lineHeight,
     int? maxLines,
     bool fitSingleLine = false,
     bool centerVertically = false,
     double horizontalPadding = 0,
     double verticalPadding = 0,
+    bool applyTextEffects = true,
+    bool applyOutlineShadow = true,
+    bool applyLetterSpacing = true,
+    bool ellipsis = false,
   }) async {
     final value = text ?? e.text;
     if (value.isEmpty || boxWidth <= 0 || boxHeight <= 0) {
@@ -197,10 +256,25 @@ class PdfExportService {
         : TextDirection.rtl;
     final textAlign = align ?? _flutterAlign(e.alignment);
     final baseSize = (fontSize ?? e.fontSize) * scale;
-    final strokeWidth = _num(e.extra['strokeWidth'], 0) * scale;
-    final shadowBlur = _num(e.extra['shadowBlur'], 0) * scale;
-    final shadowDx = _num(e.extra['shadowDx'], 0) * scale;
-    final shadowDy = _num(e.extra['shadowDy'], 0) * scale;
+    final strokeWidth = applyOutlineShadow
+        ? _num(e.extra['strokeWidth'], 0) * scale
+        : 0.0;
+    final shadowBlur = applyOutlineShadow
+        ? _num(e.extra['shadowBlur'], 0) * scale
+        : 0.0;
+    final shadowDx = applyOutlineShadow
+        ? _num(e.extra['shadowDx'], 0) * scale
+        : 0.0;
+    final shadowDy = applyOutlineShadow
+        ? _num(e.extra['shadowDy'], 0) * scale
+        : 0.0;
+    final italic = applyTextEffects && e.extra['italic'] == true;
+    final underline = applyTextEffects && e.extra['underline'] == true;
+    final highlight =
+        applyTextEffects && e.extra['highlightMode']?.toString() == 'line'
+        ? Color(_num(e.extra['highlightColorValue'], 0xFFFFFF00).toInt())
+        : null;
+    final fillColor = Color(colorValue ?? e.colorValue);
 
     TextStyle style({bool stroke = false}) => TextStyle(
       fontFamily: e.fontFamily,
@@ -210,8 +284,13 @@ class PdfExportService {
         'Noto Naskh Arabic',
       ],
       fontSize: baseSize,
-      fontWeight: FontWeight.values[((e.fontWeight ~/ 100) - 1).clamp(0, 8)],
-      color: stroke ? null : Color(colorValue ?? e.colorValue),
+      fontWeight: FontWeight
+          .values[(((fontWeight ?? e.fontWeight) ~/ 100) - 1).clamp(0, 8)],
+      fontStyle: italic ? FontStyle.italic : FontStyle.normal,
+      decoration: underline ? TextDecoration.underline : null,
+      decorationColor: fillColor,
+      color: stroke ? null : fillColor,
+      backgroundColor: stroke ? null : highlight,
       foreground: stroke
           ? (Paint()
               ..style = PaintingStyle.stroke
@@ -220,8 +299,10 @@ class PdfExportService {
                 _num(e.extra['strokeColorValue'], 0xFF000000).toInt(),
               ))
           : null,
-      height: e.lineHeight,
-      letterSpacing: _num(e.extra['letterSpacing'], 0) * scale,
+      height: lineHeight ?? e.lineHeight,
+      letterSpacing: applyLetterSpacing
+          ? _num(e.extra['letterSpacing'], 0) * scale
+          : 0,
       shadows: !stroke && (shadowBlur > 0 || shadowDx != 0 || shadowDy != 0)
           ? [
               Shadow(
@@ -243,6 +324,7 @@ class PdfExportService {
       textAlign: textAlign,
       textDirection: direction,
       maxLines: maxLines,
+      ellipsis: ellipsis && maxLines != null ? '…' : null,
     );
 
     final availW = math.max(1.0, boxWidth - horizontalPadding * 2);
@@ -266,18 +348,32 @@ class PdfExportService {
     };
     final dy = centerVertically ? (boxHeight - drawnH) / 2 : verticalPadding;
 
+    // Bleed so outline (extends strokeWidth past the glyph), shadow
+    // (offset + blur) and italic/Nastaliq overhang survive instead of
+    // being clipped at the box edge. Capped for corrupt extra values.
+    final bleed = math.min(
+      48.0 * scale + 4,
+      strokeWidth +
+          math.max(shadowDx.abs(), shadowDy.abs()) +
+          shadowBlur * 1.5 +
+          baseSize * 0.12 +
+          2,
+    );
+    final rasterW = boxWidth + bleed * 2;
+    final rasterH = boxHeight + bleed * 2;
+
     // ~300 dpi, capped so a full-page element stays manageable.
     var pixelScale = 4.0;
-    final pixels = boxWidth * boxHeight * pixelScale * pixelScale;
+    final pixels = rasterW * rasterH * pixelScale * pixelScale;
     if (pixels > 6000000) {
-      pixelScale = math.sqrt(6000000 / (boxWidth * boxHeight));
+      pixelScale = math.sqrt(6000000 / (rasterW * rasterH));
     }
     pixelScale = pixelScale.clamp(1.0, 4.0);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.scale(pixelScale);
-    canvas.clipRect(Rect.fromLTWH(0, 0, boxWidth, boxHeight));
-    canvas.translate(dx, dy);
+    canvas.clipRect(Rect.fromLTWH(0, 0, rasterW, rasterH));
+    canvas.translate(bleed + dx, bleed + dy);
     canvas.scale(drawScale);
     if (strokeWidth > 0) {
       final strokePainter = painter(stroke: true);
@@ -291,18 +387,28 @@ class PdfExportService {
     fill.paint(canvas, Offset.zero);
     final picture = recorder.endRecording();
     final image = await picture.toImage(
-      math.max(1, (boxWidth * pixelScale).ceil()),
-      math.max(1, (boxHeight * pixelScale).ceil()),
+      math.max(1, (rasterW * pixelScale).ceil()),
+      math.max(1, (rasterH * pixelScale).ceil()),
     );
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     picture.dispose();
     if (data == null) return pw.SizedBox(width: boxWidth, height: boxHeight);
-    return pw.Image(
-      pw.MemoryImage(data.buffer.asUint8List()),
-      width: boxWidth,
-      height: boxHeight,
-      fit: pw.BoxFit.fill,
+    return pw.Stack(
+      overflow: pw.Overflow.visible,
+      children: [
+        pw.SizedBox(width: boxWidth, height: boxHeight),
+        pw.Positioned(
+          left: -bleed,
+          top: -bleed,
+          child: pw.Image(
+            pw.MemoryImage(data.buffer.asUint8List()),
+            width: rasterW,
+            height: rasterH,
+            fit: pw.BoxFit.fill,
+          ),
+        ),
+      ],
     );
   }
 
@@ -325,6 +431,7 @@ class PdfExportService {
     PageElement e,
     double scale, {
     PdfColor? color,
+    bool imageDefaultBorder = false,
   }) {
     final preset = borderPresetOf(e);
     final shape = e.type == 'image' ? shapeOf(e) : 'rect';
@@ -342,6 +449,11 @@ class PdfExportService {
               color: PdfColor.fromInt(preset.colorValue),
               width: math.max(0.75, preset.width * scale),
             )
+          : imageDefaultBorder
+          ? pw.Border.all(
+              color: const PdfColor.fromInt(0xFF9AA3B2),
+              width: math.max(0.75, scale),
+            )
           : null,
     );
   }
@@ -358,6 +470,7 @@ class PdfExportService {
     final inset = 5 * scale;
     return pw.Stack(
       fit: pw.StackFit.expand,
+      overflow: pw.Overflow.visible,
       children: [
         child,
         pw.Positioned(
@@ -405,6 +518,10 @@ class PdfExportService {
               text: rows[r][c],
               align: TextAlign.center,
               colorValue: r == 0 ? 0xFFFFFFFF : e.colorValue,
+              // Designer table cells go through its full styled text:
+              // header bold, body element weight, italic/underline/
+              // line-highlight/outline/shadow/spacing all apply.
+              fontWeight: r == 0 ? 800 : e.fontWeight,
               maxLines: 1,
               fitSingleLine: true,
               centerVertically: true,
@@ -416,7 +533,15 @@ class PdfExportService {
       tableRows.add(pw.TableRow(children: cells));
     }
     return pw.Container(
-      decoration: _decoration(e, scale, color: PdfColors.white),
+      // Table BG: element background wins, white only as default
+      // (gradient still overrides, as in the designer).
+      decoration: _decoration(
+        e,
+        scale,
+        color: e.backgroundColorValue == null
+            ? PdfColors.white
+            : PdfColor.fromInt(e.backgroundColorValue!),
+      ),
       child: pw.Table(
         border: pw.TableBorder.all(
           color: const PdfColor.fromInt(0xFF111111),
@@ -461,15 +586,27 @@ class PdfExportService {
       return path..close();
     }
 
+    // Bleed-padded raster (see _styledText) so the shape's shadow
+    // and stroke are not cut at the box edge.
+    final bleed = math.min(
+      48.0 * scale + 4,
+      strokeWidth +
+          math.max(shadowDx.abs(), shadowDy.abs()) +
+          shadowBlur * 1.5 +
+          2,
+    );
+    final rasterW = boxWidth + bleed * 2;
+    final rasterH = boxHeight + bleed * 2;
     var pixelScale = 4.0;
-    final pixels = boxWidth * boxHeight * pixelScale * pixelScale;
+    final pixels = rasterW * rasterH * pixelScale * pixelScale;
     if (pixels > 6000000) {
-      pixelScale = math.sqrt(6000000 / (boxWidth * boxHeight));
+      pixelScale = math.sqrt(6000000 / (rasterW * rasterH));
     }
     pixelScale = pixelScale.clamp(1.0, 4.0);
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
     canvas.scale(pixelScale);
+    canvas.translate(bleed, bleed);
     final inset = strokeWidth / 2;
     final rect = Rect.fromLTWH(
       inset,
@@ -516,36 +653,69 @@ class PdfExportService {
     }
     final picture = recorder.endRecording();
     final image = await picture.toImage(
-      math.max(1, (boxWidth * pixelScale).ceil()),
-      math.max(1, (boxHeight * pixelScale).ceil()),
+      math.max(1, (rasterW * pixelScale).ceil()),
+      math.max(1, (rasterH * pixelScale).ceil()),
     );
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     picture.dispose();
     if (data == null) return pw.SizedBox(width: boxWidth, height: boxHeight);
-    final shapeImage = pw.Image(
-      pw.MemoryImage(data.buffer.asUint8List()),
-      width: boxWidth,
-      height: boxHeight,
-      fit: pw.BoxFit.fill,
-    );
-    if (e.text.trim().isEmpty) return shapeImage;
-    return pw.Stack(
-      fit: pw.StackFit.expand,
+    final shapeImage = pw.Stack(
+      overflow: pw.Overflow.visible,
       children: [
-        shapeImage,
-        pw.Positioned.fill(
-          child: await _styledText(
-            e,
-            scale,
-            boxWidth,
-            boxHeight,
-            align: TextAlign.center,
-            centerVertically: true,
-            horizontalPadding: 8 * scale,
+        pw.SizedBox(width: boxWidth, height: boxHeight),
+        pw.Positioned(
+          left: -bleed,
+          top: -bleed,
+          child: pw.Image(
+            pw.MemoryImage(data.buffer.asUint8List()),
+            width: rasterW,
+            height: rasterH,
+            fit: pw.BoxFit.fill,
           ),
         ),
       ],
+    );
+    final pw.Widget content = e.text.trim().isEmpty
+        ? shapeImage
+        : pw.Stack(
+            fit: pw.StackFit.expand,
+            overflow: pw.Overflow.visible,
+            children: [
+              shapeImage,
+              pw.Positioned.fill(
+                child: await _styledText(
+                  e,
+                  scale,
+                  boxWidth,
+                  boxHeight,
+                  align: TextAlign.center,
+                  centerVertically: true,
+                  horizontalPadding: 8 * scale,
+                ),
+              ),
+            ],
+          );
+    // Border preset around the shape box (designer container border
+    // + double-border inner line), separate from the shape's own
+    // strokeWidth outline in the raster.
+    final preset = borderPresetOf(e);
+    return _withBorder(
+      e,
+      scale,
+      boxWidth,
+      boxHeight,
+      pw.Container(
+        decoration: pw.BoxDecoration(
+          border: preset.width > 0
+              ? pw.Border.all(
+                  color: PdfColor.fromInt(preset.colorValue),
+                  width: math.max(0.75, preset.width * scale),
+                )
+              : null,
+        ),
+        child: content,
+      ),
     );
   }
 
@@ -591,24 +761,46 @@ class PdfExportService {
               e,
               scale,
               color: const PdfColor.fromInt(0xFFE8EAF0),
+              imageDefaultBorder: true,
             ),
             child: await _styledText(
               e,
               scale,
               boxWidth,
               boxHeight,
-              text: e.text.isEmpty ? 'تصویر' : e.text,
+              // Designer placeholder text/style (icon not in PDF).
+              text: e.text.isEmpty ? 'Photo lagayein' : e.text,
               align: TextAlign.center,
-              fontSize: math.min(e.fontSize, 20),
+              fontSize: 17,
               colorValue: 0xFF5B6577,
+              maxLines: 2,
+              ellipsis: true,
               centerVertically: true,
               horizontalPadding: 6 * scale,
+              applyTextEffects: false,
+              applyOutlineShadow: false,
+              applyLetterSpacing: false,
             ),
           );
         }
-        final captionHeight = e.text.trim().isEmpty
+        // Designer caption strip: 17-unit text, max 2 lines, white
+        // 80% bar at the photo bottom, 6/2 padding.
+        final captionLines = e.text.trim().isEmpty
+            ? 0
+            : math.min(
+                2,
+                math.max(
+                  1,
+                  (e.text.length / math.max(1, boxWidth / (17 * scale * 0.5)))
+                      .ceil(),
+                ),
+              );
+        final captionHeight = captionLines == 0
             ? 0.0
-            : math.min(boxHeight * 0.22, 34 * scale);
+            : math.min(
+                boxHeight * 0.5,
+                (captionLines * 17 * e.lineHeight + 4) * scale,
+              );
         final shape = shapeOf(e);
         pw.Widget photo = pw.Stack(
           fit: pw.StackFit.expand,
@@ -628,9 +820,15 @@ class PdfExportService {
                     boxWidth,
                     captionHeight,
                     align: TextAlign.center,
-                    fontSize: math.min(e.fontSize, 18),
-                    centerVertically: true,
+                    fontSize: 17,
+                    colorValue: 0xFF000000,
+                    maxLines: 2,
+                    ellipsis: true,
                     horizontalPadding: 6 * scale,
+                    verticalPadding: 2 * scale,
+                    applyTextEffects: false,
+                    applyOutlineShadow: false,
+                    applyLetterSpacing: false,
                   ),
                 ),
               ),
@@ -645,7 +843,10 @@ class PdfExportService {
             child: photo,
           );
         }
-        return pw.Container(decoration: _decoration(e, scale), child: photo);
+        return pw.Container(
+          decoration: _decoration(e, scale, imageDefaultBorder: true),
+          child: photo,
+        );
       case 'masthead':
         final banner = e.extra['banner']?.toString() ?? project.tagline;
         // Master peshani ke neeche tagline/date alag elements hain.
@@ -658,6 +859,7 @@ class PdfExportService {
                 if (project.issueNumber.isNotEmpty)
                   'شمارہ ${project.issueNumber}',
                 if (project.price.isNotEmpty) project.price,
+                page.sizeLabel,
               ].join(' • ');
         final dateHeight = dateLine.isEmpty ? 0.0 : boxHeight * 0.28;
         return pw.Container(
@@ -678,7 +880,7 @@ class PdfExportService {
                   fitSingleLine: true,
                   centerVertically: true,
                   horizontalPadding: 10 * scale,
-                  verticalPadding: 4 * scale,
+                  verticalPadding: 6 * scale,
                 ),
               ),
               if (dateHeight > 0)
@@ -693,10 +895,14 @@ class PdfExportService {
                     text: dateLine,
                     align: TextAlign.center,
                     fontSize: 17,
+                    fontWeight: 600,
                     maxLines: 1,
                     fitSingleLine: true,
                     centerVertically: true,
                     horizontalPadding: 10 * scale,
+                    applyTextEffects: false,
+                    applyOutlineShadow: false,
+                    applyLetterSpacing: false,
                   ),
                 ),
             ],
@@ -709,11 +915,9 @@ class PdfExportService {
           boxWidth,
           boxHeight,
           pw.Container(
-            decoration: _decoration(
-              e,
-              scale,
-              color: bg ?? const PdfColor.fromInt(0xFFB71C1C),
-            ),
+            // BG off (null background) stays transparent — no
+            // hardcoded red fallback, matching the designer.
+            decoration: _decoration(e, scale, color: bg),
             child: await _styledText(
               e,
               scale,
@@ -818,16 +1022,27 @@ class PdfExportService {
     }
   }
 
+  /// Builds the PDF. [size] is a preset id/name ('broadsheet',
+  /// 'tabloid', 'berliner', 'A3', 'A4') forcing every page onto that
+  /// sheet, or 'auto' (default) / 'custom' exporting each page at its
+  /// own physical size — so mixed-size projects keep every page true.
+  /// [customWidthMm]+[customHeightMm] (both required) override [size]
+  /// with one explicit custom sheet for all pages.
   static Future<Uint8List> buildPdf(
     NewspaperProject project, {
-    String size = 'A4',
+    String size = PageSizes.autoId,
+    double? customWidthMm,
+    double? customHeightMm,
   }) async {
     try {
       await CustomFontService.loadAll();
     } catch (_) {}
     final doc = pw.Document(title: project.title);
+    final customFormat = (customWidthMm != null && customHeightMm != null)
+        ? formatForCustomMm(customWidthMm, customHeightMm)
+        : null;
     for (final page in project.pages) {
-      final format = formatFor(page, size);
+      final format = customFormat ?? formatFor(page, size);
       final scale = format.width / page.width;
       // Hidden elements never print; layer order back-to-front.
       final elements = dt.visibleInLayerOrder(page.elements);
