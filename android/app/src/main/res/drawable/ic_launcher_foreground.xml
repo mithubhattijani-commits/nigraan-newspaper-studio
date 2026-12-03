@@ -1,0 +1,44 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Nigraan newspaper sheet -->
+    <path
+        android:fillColor="#FFF7E6"
+        android:pathData="M36,29h36a4,4 0 0 1 4,4v42a4,4 0 0 1 -4,4h-36a4,4 0 0 1 -4,-4v-42a4,4 0 0 1 4,-4z" />
+    <!-- Masthead bar -->
+    <path
+        android:fillColor="#0B5136"
+        android:pathData="M36,34h36v7h-36z" />
+    <!-- Gold rule under masthead -->
+    <path
+        android:fillColor="#E9B44C"
+        android:pathData="M36,42.6h36v1.6h-36z" />
+    <!-- Red headline bar -->
+    <path
+        android:fillColor="#C1272D"
+        android:pathData="M36,46.4h36v3.6h-36z" />
+    <!-- Photo box -->
+    <path
+        android:fillColor="#CFE8D8"
+        android:pathData="M36,52.6h15v12h-15z" />
+    <path
+        android:fillColor="#E9B44C"
+        android:pathData="M38.5,56a2,2 0 1,0 4,0a2,2 0 1,0 -4,0z" />
+    <path
+        android:fillColor="#0B5136"
+        android:pathData="M36,64.6L42,57.6L46,61L48.5,58.6L51,64.6z" />
+    <!-- Text lines beside photo -->
+    <path
+        android:fillColor="#9AA0A6"
+        android:pathData="M54,52.6h18v2.2h-18zM54,56.8h18v2.2h-18zM54,61h12v2.2h-12z" />
+    <!-- Bottom text lines -->
+    <path
+        android:fillColor="#9AA0A6"
+        android:pathData="M36,67.4h36v2.2h-36zM36,71.6h36v2.2h-36z" />
+    <!-- Folded corner -->
+    <path
+        android:fillColor="#E8DCC0"
+        android:pathData="M67,79L76,70L76,75a4,4 0 0 1 -4,4z" />
+</vector>
