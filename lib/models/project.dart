@@ -394,7 +394,10 @@ class PageElement {
   );
 
   PageElement duplicate() {
-    final j = toJson()..['id'] = newId('el');
+    // JSON round-trip = deep copy: nested extra maps/lists (gradient,
+    // table, crop…) are not shared with the original.
+    final j = jsonDecode(jsonEncode(toJson())) as Map<String, dynamic>
+      ..['id'] = newId('el');
     return PageElement.fromJson(j);
   }
 
@@ -590,10 +593,14 @@ class NewspaperPage {
   );
 
   NewspaperPage duplicate(int newPageNumber) {
-    final j = toJson()
+    // Deep copy via JSON; every element also gets a fresh id so the
+    // copy never collides with the source in designer selection/undo.
+    final j = jsonDecode(jsonEncode(toJson())) as Map<String, dynamic>
       ..['id'] = newId('page')
       ..['pageNumber'] = newPageNumber;
-    return NewspaperPage.fromJson(j);
+    final copy = NewspaperPage.fromJson(j);
+    copy.elements = [for (final e in copy.elements) e.duplicate()];
+    return copy;
   }
 
   Map<String, dynamic> toJson() => {
@@ -689,8 +696,44 @@ class NewspaperProject {
       backgroundColorValue: last?.backgroundColorValue ?? 0xFFFFFFFF,
     );
     pages.add(p);
+    renumberPages();
     touch();
     return p;
+  }
+
+  /// Deep-copies page [index] right after itself ('… copy'), renumbers.
+  NewspaperPage? duplicatePage(int index) {
+    if (index < 0 || index >= pages.length) return null;
+    final copy = pages[index].duplicate(index + 2)
+      ..name = '${pages[index].name} copy';
+    pages.insert(index + 1, copy);
+    renumberPages();
+    touch();
+    return copy;
+  }
+
+  /// Moves page [from] to [to] (both clamped), renumbers. Returns
+  /// true when the order actually changed.
+  bool movePage(int from, int to) {
+    if (pages.isEmpty) return false;
+    final f = from.clamp(0, pages.length - 1);
+    final t = to.clamp(0, pages.length - 1);
+    if (f == t) return false;
+    pages.insert(t, pages.removeAt(f));
+    renumberPages();
+    touch();
+    return true;
+  }
+
+  /// Removes page [index]; refuses to remove the last page.
+  bool removePage(int index) {
+    if (pages.length <= 1 || index < 0 || index >= pages.length) {
+      return false;
+    }
+    pages.removeAt(index);
+    renumberPages();
+    touch();
+    return true;
   }
 
   void renumberPages() {

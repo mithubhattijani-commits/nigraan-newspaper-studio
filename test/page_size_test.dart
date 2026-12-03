@@ -135,10 +135,14 @@ void main() {
     expect(format.width, closeTo(381 * PdfPageFormat.mm, 0.01));
     expect(format.height, closeTo(578 * PdfPageFormat.mm, 0.01));
 
-    // Auto/custom = page's own size (units @96dpi -> points).
+    // Auto = page's own EXACT physical size (preset mm, not rounded
+    // units: 2185 units would give 1638.75pt instead of 1637.95pt).
     final auto = PdfExportService.formatFor(broadsheet, 'auto');
-    expect(auto.width, closeTo(1440 * 72 / 96, 0.01));
-    expect(auto.height, closeTo(2185 * 72 / 96, 0.01));
+    expect(auto.width, closeTo(381 * PdfPageFormat.mm, 0.01));
+    expect(auto.height, closeTo(578 * PdfPageFormat.mm, 0.01));
+    final a4Auto = PdfExportService.formatFor(NewspaperPage(id: 'a4p'), 'auto');
+    expect(a4Auto.width, closeTo(PdfPageFormat.a4.width, 0.01));
+    expect(a4Auto.height, closeTo(PdfPageFormat.a4.height, 0.01));
 
     // Legacy names keep package constants; landscape swaps.
     final a4Landscape = NewspaperPage(id: 'l', width: 1123, height: 794);
@@ -169,6 +173,6 @@ void main() {
         .firstMatch(raw);
     expect(box, isNotNull);
     expect(double.parse(box!.group(1)!), closeTo(1080, 1));
-    expect(double.parse(box.group(2)!), closeTo(2185 * 72 / 96, 1));
+    expect(double.parse(box.group(2)!), closeTo(578 * PdfPageFormat.mm, 1));
   });
 }

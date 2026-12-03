@@ -12,6 +12,7 @@ import 'pdf_export_screen.dart';
 
 import '../models/project.dart';
 import '../services/designer_tools_service.dart' as dt;
+import '../services/khabar_paste_service.dart';
 import '../services/layout_tools.dart';
 import '../services/snap_tools.dart';
 import '../services/text_style_presets.dart';
@@ -159,8 +160,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   String get _pageSizeLabel => '${_page.sizeLabel} ${_page.sizeDimensionLabel}';
   String get _pageSizeShortLabel => _page.sizeLabel;
 
-  int get _columns =>
-      ((_masthead?.extra['columns'] as num?)?.toInt() ?? 6).clamp(2, 6);
+  int get _columns => normalizeColumnCount(_masthead?.extra['columns']);
 
   String _newId(String prefix) =>
       '$prefix-${DateTime.now().microsecondsSinceEpoch}-${_idCounter++}';
@@ -1512,110 +1512,125 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     });
   }
 
-  /// Linked columns + baqia: khabar columns mein khud baantti hai,
-  /// zyada ho to baqia next page par tag ke saath jati hai.
-  void _makeLinkedColumns({bool pushUndo = true}) {
+  /// One-click column format (column_engine): khabar 2/3/4/5/6/8
+  /// balanced ya fill columns mein khud baantti hai, zyada ho to
+  /// baqia same columns mein next pages par tag ke saath jati hai.
+  /// Pehle se linked khabar dobara format ho sakti hai.
+  void _makeLinkedColumns({
+    bool pushUndo = true,
+    int? columns,
+    ColumnFlowMode mode = ColumnFlowMode.balanced,
+  }) {
     final e = _selected;
     if (e == null || e.type != 'text' || _isLocked(e)) return;
-    if (e.extra['linkGroup'] != null) {
-      _snack('Ye khabar pehle se linked columns mein hai');
-      return;
-    }
+    final cols =
+        columns ??
+        (e.extra['columns'] as num?)?.toInt() ??
+        autoColumnCount(width: e.width, fontSize: e.fontSize);
+    ColumnFormatResult? result;
     setState(() {
       if (pushUndo) _pushUndo();
-      final page = _page;
-      final columns = e.width > 520 ? 3 : 2;
-      const gutter = 10.0;
-      final colW = (e.width - gutter * (columns - 1)) / columns;
-      final group = _newId('link');
-      final boxes = <PageElement>[];
-      for (var i = 0; i < columns; i++) {
-        // RTL: pehla column sab se right par.
-        final x = e.x + (columns - 1 - i) * (colW + gutter);
-        final box = i == 0
-            ? e
-            : PageElement.fromJson(e.toJson()..['id'] = _newId('text'));
-        box
-          ..x = x
-          ..width = colW
-          ..text = i == 0 ? e.text : '';
-        box.extra['linkGroup'] = group;
-        box.extra['linkOrder'] = i;
-        box.extra.remove('wrap');
-        box.extra.remove('wrapPartnerId');
-        boxes.add(box);
-      }
-      page.elements.addAll(boxes.skip(1));
-      var order = columns;
-      var overflow = splitByCapacities(
-        e.text,
-        boxes.map(elementCapacity).toList(),
-      ).overflow;
-      var baqiaPage = _pageIndex;
-      var guard = 0;
-      while (overflow.isNotEmpty && guard < 3) {
-        guard++;
-        baqiaPage++;
-        while (_project.pages.length <= baqiaPage) {
-          final np = _project.addPage();
-          _ensureMasthead(np);
-        }
-        final target = _project.pages[baqiaPage];
-        final topY = target.height * 0.12;
-        final tag = PageElement(
-          id: _newId('banner'),
-          type: 'banner',
-          text: 'بقیہ از صفحہ ${_pageIndex + 1}',
-          x: target.width - _margin - colW,
-          y: topY,
-          width: colW,
-          height: 30,
-          fontSize: 19,
-          fontWeight: 800,
-          alignment: 'center',
-          colorValue: 0xFFFFFFFF,
-          backgroundColorValue: 0xFF111111,
-          extra: {'kind': 'baqia-tag'},
-        );
-        final cont = PageElement.fromJson(e.toJson()..['id'] = _newId('text'))
-          ..x = target.width - _margin - colW
-          ..y = topY + 36
-          ..width = colW
-          ..height = target.height * 0.6
-          ..text = '';
-        cont.extra['linkGroup'] = group;
-        cont.extra['linkOrder'] = order++;
-        target.elements.addAll([tag, cont]);
-        boxes.add(cont);
-        overflow = splitByCapacities(
-          e.text,
-          boxes.map(elementCapacity).toList(),
-        ).overflow;
-      }
-      if (baqiaPage > _pageIndex) {
-        page.elements.add(
-          PageElement(
-            id: _newId('banner'),
-            type: 'banner',
-            text: 'بقیہ: صفحہ ${baqiaPage + 1}',
-            x: e.x,
-            y: math.min(e.y + e.height + 4, page.height - 34),
-            width: colW,
-            height: 28,
-            fontSize: 18,
-            fontWeight: 800,
-            alignment: 'center',
-            colorValue: 0xFFFFFFFF,
-            backgroundColorValue: 0xFF111111,
-            extra: {'kind': 'baqia-tag'},
-          ),
-        );
-        _snack('Columns ban gaye, baqia صفحہ ${baqiaPage + 1} par gaya');
-      } else {
-        _snack('Khabar $columns linked columns mein baant di');
-      }
-      _project.touch();
+      result = applyColumnFormat(
+        _project,
+        e,
+        columns: cols,
+        mode: mode,
+        margin: _margin,
+        idFactory: _newId,
+        insetOf: insetOf,
+        ensurePage: _ensureMasthead,
+      );
+      if (result != null) _selectedId = result!.boxes.first.id;
     });
+    final r = result;
+    if (r == null) return;
+    if (r.hasOverflow) {
+      _snack('${r.columns} columns ban gaye, kuch text phir bhi reh gaya');
+    } else if (r.continuationPages.isNotEmpty) {
+      _snack(
+        '${r.columns} columns ban gaye, baqia page '
+        '${r.continuationPages.first + 1} par gaya',
+      );
+    } else {
+      _snack(
+        'Khabar ${r.columns} '
+        '${mode == ColumnFlowMode.balanced ? 'balanced ' : ''}'
+        'columns mein baant di',
+      );
+    }
+  }
+
+  /// Column count + balanced/fill chunein; aik tap par format lag
+  /// jata hai aur sheet band ho jati hai.
+  Future<void> _showColumnFormatSheet() async {
+    final e = _selected;
+    if (e == null || e.type != 'text' || _isLocked(e)) return;
+    var mode = e.extra['columnFlow'] == 'fill'
+        ? ColumnFlowMode.fill
+        : ColumnFlowMode.balanced;
+    final current = normalizeColumnCount(
+      e.extra['columns'] ??
+          autoColumnCount(width: e.width, fontSize: e.fontSize),
+    );
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setSheetState) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Column format — aik click',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Columns chunein, khabar khud baant jayegi; '
+                  'zyada ho to baqia next page par jayegi.',
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final c in supportedColumnCounts)
+                      ChoiceChip(
+                        label: Text('$c columns'),
+                        selected: c == current,
+                        onSelected: (_) {
+                          Navigator.pop(context);
+                          _makeLinkedColumns(columns: c, mode: mode);
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    ChoiceChip(
+                      label: const Text('Balanced'),
+                      selected: mode == ColumnFlowMode.balanced,
+                      onSelected: (_) =>
+                          setSheetState(() => mode = ColumnFlowMode.balanced),
+                    ),
+                    ChoiceChip(
+                      label: const Text('Fill'),
+                      selected: mode == ColumnFlowMode.fill,
+                      onSelected: (_) =>
+                          setSheetState(() => mode = ColumnFlowMode.fill),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   /// Headline auto-fit: box ke hisaab se font size khud set.
@@ -1895,8 +1910,12 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     _snack('${preset.label} • $columns columns set ho gaya');
   }
 
-  /// Khabar paste -> headline + columns auto-flow + baqia tag.
-  /// Pehli chhoti line headline ban jati hai, baqi khabar columns mein.
+  /// Khabar Paste auto-design: clipboard/pasted story ->
+  /// headline + sub-headline + summary + body columns, in the
+  /// chosen style (featured/standard/small/breaking/highlight x
+  /// single/double/multi columns x photo box/no-image).
+  /// Parsing/layout lives in khabar_paste_service.dart; content is
+  /// preserved word-for-word, nothing is invented or duplicated.
   Future<void> _pasteNews() async {
     String? clip;
     try {
@@ -1905,91 +1924,233 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       clip = null;
     }
     if (!mounted) return;
-    if (clip == null || clip.trim().isEmpty) {
-      final controller = TextEditingController();
-      clip = await showDialog<String>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Khabar paste karen'),
-          content: TextField(
-            controller: controller,
-            autofocus: true,
-            maxLines: 8,
-            decoration: const InputDecoration(
-              border: OutlineInputBorder(),
-              hintText: 'Pehli line headline, baqi khabar…',
+    final controller = TextEditingController(text: clip ?? '');
+    var options = suggestKhabarOptions(parseKhabar(clip ?? ''));
+    final chosen = await showDialog<(String, KhabarPasteOptions)>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          Widget chips<T>(
+            String title,
+            List<(T, String)> items,
+            T value,
+            void Function(T) onPick,
+          ) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final (v, label) in items)
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: value == v,
+                      onSelected: (_) => setDialogState(() => onPick(v)),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+            ],
+          );
+          return AlertDialog(
+            title: const Text('Khabar Paste — auto design'),
+            content: SizedBox(
+              width: 520,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    TextField(
+                      controller: controller,
+                      autofocus: (clip ?? '').trim().isEmpty,
+                      maxLines: 8,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        hintText:
+                            'Pehli line headline, doosri sub-headline, '
+                            'phir summary paragraph, baqi khabar…\n'
+                            'Ya label likhen: سرخی: / ذیلی سرخی: / خلاصہ:',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    chips<KhabarProminence>(
+                      'Darja / style',
+                      const [
+                        (KhabarProminence.featured, 'Featured'),
+                        (KhabarProminence.standard, 'Standard'),
+                        (KhabarProminence.small, 'Small'),
+                        (KhabarProminence.breaking, 'Breaking'),
+                        (KhabarProminence.highlight, 'Highlight'),
+                      ],
+                      options.prominence,
+                      (v) => options = options.copyWith(prominence: v),
+                    ),
+                    chips<int>(
+                      'Columns',
+                      const [(1, 'Single'), (2, 'Double'), (3, 'Multi')],
+                      options.columnCount,
+                      (v) => options = options.copyWith(columns: v),
+                    ),
+                    chips<bool>(
+                      'Photo',
+                      const [(false, 'Bina photo'), (true, 'Photo box')],
+                      options.withImage,
+                      (v) => options = options.copyWith(withImage: v),
+                    ),
+                    const Text(
+                      'Text bilkul waisa hi lage ga jaisa paste kiya — '
+                      'koi lafz nahi badle ga, summary duplicate nahi hogi.',
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, controller.text),
-              child: const Text('Lagayein'),
-            ),
-          ],
-        ),
-      );
-      controller.dispose();
-      if (!mounted) return;
-    }
-    final raw = (clip ?? '').trim();
-    if (raw.isEmpty) {
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () =>
+                    Navigator.pop(context, (controller.text, options)),
+                child: const Text('Lagayein'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    // Dialog exit animation abhi TextField use karti hai; foran
+    // dispose karne se "used after disposed" error aata hai.
+    Future.delayed(const Duration(milliseconds: 400), controller.dispose);
+    if (!mounted || chosen == null) return;
+    final (raw, style) = chosen;
+    final parsed = parseKhabar(raw);
+    if (parsed.isEmpty) {
       _snack('Clipboard khali hai — pehle khabar copy karen');
       return;
     }
-    final lines = raw
-        .split('\n')
-        .map((l) => l.trim())
-        .where((l) => l.isNotEmpty)
-        .toList();
-    var headline = 'یہاں سرخی لکھیں';
-    var body = raw;
-    if (lines.length > 1 && lines.first.length <= 90) {
-      headline = lines.first;
-      body = lines.skip(1).join('\n');
-    }
     final page = _page;
-    final contentW = page.width - _margin * 2;
     final mast = _masthead;
     final topY = (mast == null
         ? page.height * 0.14
         : mast.y + mast.height + 14);
-    final headH = page.height * 0.065;
-    final head = PageElement(
-      id: _newId('headline'),
-      type: 'headline',
-      text: headline,
-      x: _margin,
-      y: topY,
-      width: contentW,
-      height: headH,
-      fontSize: page.width * 0.055,
-      fontWeight: 800,
-      alignment: 'center',
-      extra: {'hierarchy': 'lead', 'autoFit': true},
-    );
-    final textEl = PageElement(
-      id: _newId('text'),
-      type: 'text',
-      text: body,
-      x: _margin,
-      y: topY + headH + 8,
-      width: contentW,
-      height: page.height * 0.38,
-      fontSize: 16,
-      lineHeight: 1.6,
-      alignment: 'justify',
+    final result = buildKhabarElements(
+      parsed: parsed,
+      options: style,
+      pageWidth: page.width,
+      pageHeight: page.height,
+      margin: _margin,
+      topY: topY,
+      idFactory: _newId,
     );
     _pushUndo();
-    page.elements.addAll([head, textEl]);
-    _selectedId = textEl.id;
-    _project.touch();
-    // Columns + baqia auto-flow (undo snapshot oopar le liya hai).
-    _makeLinkedColumns(pushUndo: false);
-    _snack('Khabar lag gayi — headline + columns auto-flow ho gaya');
+    setState(() {
+      page.elements.addAll(result.elements);
+      _selectedId =
+          result.elements.where((e) => e.type == 'headline').firstOrNull?.id ??
+          result.elements.firstOrNull?.id;
+      _project.touch();
+    });
+    // Baqia: body columns se zyada text next page(s) par linked
+    // continuation mein jata hai (manual Columns/Baqia jaisa hi),
+    // taake koi lafz page se bahar clip na ho.
+    var baqiaPage = _pageIndex;
+    if (result.overflowChars > 0 && result.bodyElements.isNotEmpty) {
+      final boxes = [...result.bodyElements];
+      final group =
+          result.linkGroup ??
+          boxes.first.extra['khabarGroup']?.toString() ??
+          _newId('khabar');
+      // Single column bhi baqia ke liye link ho jata hai.
+      for (var c = 0; c < boxes.length; c++) {
+        boxes[c].extra['linkGroup'] = group;
+        boxes[c].extra['linkOrder'] = c;
+      }
+      var order = boxes.length;
+      var overflow = splitByCapacities(
+        parsed.body,
+        boxes.map(elementCapacity).toList(),
+      ).overflow;
+      var guard = 0;
+      while (overflow.isNotEmpty && guard < 3) {
+        guard++;
+        baqiaPage++;
+        while (_project.pages.length <= baqiaPage) {
+          final np = _project.addPage();
+          _ensureMasthead(np);
+        }
+        final target = _project.pages[baqiaPage];
+        final colW = boxes.first.width;
+        final contTop = target.height * 0.12;
+        final tag = PageElement(
+          id: _newId('banner'),
+          type: 'banner',
+          text: 'بقیہ از صفحہ ${_pageIndex + 1}',
+          x: target.width - _margin - colW,
+          y: contTop,
+          width: colW,
+          height: 30,
+          fontSize: 19,
+          fontWeight: 800,
+          alignment: 'center',
+          colorValue: 0xFFFFFFFF,
+          backgroundColorValue: 0xFF111111,
+          extra: {'kind': 'baqia-tag'},
+        );
+        final cont =
+            PageElement.fromJson(boxes.first.toJson()..['id'] = _newId('text'))
+              ..x = target.width - _margin - colW
+              ..y = contTop + 36
+              ..width = colW
+              ..height = target.height * 0.6
+              ..text = '';
+        cont.extra['linkGroup'] = group;
+        cont.extra['linkOrder'] = order++;
+        target.elements.addAll([tag, cont]);
+        boxes.add(cont);
+        overflow = splitByCapacities(
+          parsed.body,
+          boxes.map(elementCapacity).toList(),
+        ).overflow;
+      }
+      if (baqiaPage > _pageIndex) {
+        page.elements.add(
+          PageElement(
+            id: _newId('banner'),
+            type: 'banner',
+            text: 'بقیہ: صفحہ ${baqiaPage + 1}',
+            x: boxes.first.x,
+            y: math.min(result.bottomY + 4, page.height - 34),
+            width: boxes.first.width,
+            height: 28,
+            fontSize: 18,
+            fontWeight: 800,
+            alignment: 'center',
+            colorValue: 0xFFFFFFFF,
+            backgroundColorValue: 0xFF111111,
+            extra: {'kind': 'baqia-tag'},
+          ),
+        );
+        _project.touch();
+      }
+    }
+    final parts = [
+      if (parsed.headline.isNotEmpty) 'headline',
+      if (parsed.subHeadline.isNotEmpty) 'sub-headline',
+      if (parsed.summary.isNotEmpty) 'summary',
+      if (parsed.body.isNotEmpty) '${style.columnCount} column khabar',
+      if (style.withImage) 'photo box',
+    ].join(' + ');
+    _snack(
+      'Khabar lag gayi (${style.prominence.label}): $parts'
+      '${baqiaPage > _pageIndex ? ' — baqia صفحہ ${baqiaPage + 1} par' : ''}'
+      '${parsed.warnings.contains('missingHeadline') ? ' — headline nahi mili, khud add karen' : ''}',
+    );
   }
 
   // ---- headline hierarchy (darja) presets + auto layout ----------------
@@ -2853,14 +3014,23 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             children: [
               const Text('Columns'),
               const SizedBox(width: 8),
-              for (var c = 2; c <= 6; c++) ...[
-                ChoiceChip(
-                  label: Text('$c'),
-                  selected: _columns == c,
-                  onSelected: (_) => _setColumns(c),
+              Flexible(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final c in supportedColumnCounts) ...[
+                        ChoiceChip(
+                          label: Text('$c'),
+                          selected: _columns == c,
+                          onSelected: (_) => _setColumns(c),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                    ],
+                  ),
                 ),
-                const SizedBox(width: 4),
-              ],
+              ),
               const SizedBox(width: 8),
               const Icon(Icons.zoom_in, size: 20),
               Expanded(
@@ -2974,7 +3144,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 'Columns/Baqia',
                 Icons.view_column_outlined,
                 selected != null && selected.type == 'text' && !locked
-                    ? _makeLinkedColumns
+                    ? _showColumnFormatSheet
                     : null,
                 active: selected?.extra['linkGroup'] != null,
               ),
@@ -4872,28 +5042,31 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         final shape = shapeOf(e);
         final preset = borderPresetOf(e);
         Widget photoChild = path == null || path.isEmpty
-            ? Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.image_outlined,
-                    size: math.max(18, 64 * scale),
-                    color: const Color(0xFF5B6577),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Text(
-                      e.text.isEmpty ? 'Photo lagayein' : e.text,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: math.max(8, 17 * scale),
-                        color: const Color(0xFF5B6577),
+            ? FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      Icons.image_outlined,
+                      size: math.max(18, 64 * scale),
+                      color: const Color(0xFF5B6577),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        e.text.isEmpty ? 'Photo lagayein' : e.text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: math.max(8, 17 * scale),
+                          color: const Color(0xFF5B6577),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               )
             : Stack(
                 fit: StackFit.expand,

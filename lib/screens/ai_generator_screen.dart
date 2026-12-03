@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/project.dart';
+import '../services/layout_assistant_service.dart';
 
 /// "AI generator" screen — honest version.
 ///
@@ -8,8 +9,10 @@ import '../models/project.dart';
 /// What actually runs here is local, offline, rule-based layout help:
 ///   * headline suggestion = the first line of each pasted article (verbatim),
 ///   * category guess from keywords in the pasted text,
-///   * column allocation from article length,
-///   * overflow warnings.
+///   * column allocation, headline size and box heights from the
+///     layout assistant (measured from the pasted text, page-size
+///     aware — no fixed clip heights, no overlap with existing boxes),
+///   * overflow / typography warnings.
 /// News is never invented: only text the editor pasted is used, word for
 /// word, and nothing is applied to the project until the editor approves.
 class AiGeneratorScreen extends StatefulWidget {
@@ -26,14 +29,15 @@ class _ArticlePlan {
     required this.headline,
     required this.body,
     required this.category,
-    required this.columns,
+    required this.suggestion,
     required this.warnings,
   });
 
   final String headline;
   final String body;
   String category;
-  final int columns;
+  final LayoutSuggestion suggestion;
+  int get columns => suggestion.columns;
   final List<String> warnings;
 }
 
@@ -209,35 +213,28 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
         .toList();
 
     final plans = <_ArticlePlan>[];
+    // Measure against the real target page (broadsheet != A4 columns).
+    final page = (widget.project?.pages.isNotEmpty ?? false)
+        ? widget.project!.pages.first
+        : null;
     for (final chunk in chunks) {
       final lines = chunk.split('\n');
       final headline = lines.first.trim(); // verbatim first line
       final body = lines.skip(1).join('\n').trim();
-      final total = headline.length + body.length;
-      final columns = total < 300 ? 1 : (total < 900 ? 2 : 3);
-      final warnings = <String>[];
-      if (headline.length > 90) {
-        warnings.add(
-          'Headline bohat lambi hai (${headline.length} haroof) — '
-          'choti karen warna overflow hoga.',
-        );
-      }
-      if (total > 1800) {
-        warnings.add(
-          'Article lamba hai ($total haroof) — ek page par '
-          'overflow ho sakta hai; kaat kar ya doosre page par le jayen.',
-        );
-      }
-      if (body.isEmpty) {
-        warnings.add('Sirf headline hai, body text nahi mila.');
-      }
+      final suggestion = suggestLayout(
+        pageWidth: page?.width ?? PageSizes.a4.width,
+        pageHeight: page?.height ?? PageSizes.a4.height,
+        headline: headline,
+        body: body,
+        hasPhoto: true, // photo placement hint shown with the plan
+      );
       plans.add(
         _ArticlePlan(
           headline: headline,
           body: body,
           category: _categorize(chunk),
-          columns: columns,
-          warnings: warnings,
+          suggestion: suggestion,
+          warnings: suggestion.warnings,
         ),
       );
     }
@@ -259,46 +256,60 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
       project.pages.add(NewspaperPage(id: 'page-1'));
     }
     final page = project.pages.first;
-    double y = 24;
+    // Start below existing content (masthead/stories) instead of
+    // stacking at y=24 over them; RTL stories hug the right margin.
+    var y = 24.0;
+    for (final e in page.elements) {
+      if (e.extra['hidden'] == true) continue;
+      final bottom = e.y + e.height + 12;
+      if (bottom > y) y = bottom;
+    }
+    var overflowed = 0;
     for (final plan in _plans) {
-      final colWidth = (page.width - 48) * plan.columns / 3;
+      final sug = plan.suggestion;
+      final x = page.width - 24 - sug.storyWidth;
       page.elements.add(
         PageElement(
           id: 'hl-${DateTime.now().microsecondsSinceEpoch}-${plan.hashCode}',
           type: 'headline',
           text: plan.headline, // editor's own words, verbatim
-          x: 24,
+          x: x,
           y: y,
-          width: colWidth,
-          height: 70,
-          fontSize: plan.columns >= 3 ? 30 : 24,
+          width: sug.storyWidth,
+          height: sug.headlineHeight,
+          fontSize: sug.headlineFontSize,
           fontWeight: 700,
+          lineHeight: 1.5,
           extra: {'category': plan.category, 'columns': plan.columns},
         ),
       );
-      y += 80;
+      y += sug.headlineHeight + 10;
       if (plan.body.isNotEmpty) {
         page.elements.add(
           PageElement(
             id: 'tx-${DateTime.now().microsecondsSinceEpoch}-${plan.hashCode}',
             type: 'text',
             text: plan.body, // editor's own words, verbatim
-            x: 24,
+            x: x,
             y: y,
-            width: colWidth,
-            height: 200,
-            fontSize: 16,
+            width: sug.storyWidth,
+            // Real needed height: text is never silently clipped;
+            // if it runs past the page the editor is told (baqia).
+            height: sug.bodyHeight,
+            fontSize: sug.bodyFontSize,
             extra: {'category': plan.category, 'columns': plan.columns},
           ),
         );
-        y += 210;
+        y += sug.bodyHeight + 16;
       }
+      if (y > page.height - 24) overflowed++;
     }
     project.touch();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '${_plans.length} article(s) "${page.name}" par lag gaye. '
+          '${_plans.length} article(s) "${page.name}" par lag gaye.'
+          '${overflowed > 0 ? ' $overflowed story page se bahar ja rahi hai — baqia doosre page par le jayen, text kata nahi gaya.' : ''} '
           'Editor review ke baghair publish na karen.',
         ),
       ),
@@ -391,6 +402,16 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
                           const SizedBox(width: 16),
                           Chip(label: Text('${_plans[i].columns} column')),
                         ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Assistant: headline '
+                        '${_plans[i].suggestion.headlineFontSize.round()}pt '
+                        '(${_plans[i].suggestion.headlineLines} line), '
+                        'body ~${_plans[i].suggestion.bodyHeight.round()} '
+                        'units uncha'
+                        '${_plans[i].suggestion.photoRect != null ? ', photo ke liye ${_plans[i].suggestion.photoRect!.width.round()}x${_plans[i].suggestion.photoRect!.height.round()} jagah (left side, caption ${_plans[i].suggestion.captionHeight.round()})' : ''}. '
+                        'Text bilkul nahi badla gaya.',
                       ),
                       for (final w in _plans[i].warnings)
                         Padding(

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -12,6 +13,7 @@ import '../models/project.dart';
 import 'designer_tools_service.dart' as dt;
 import 'layout_tools.dart';
 import 'text_style_presets.dart';
+import 'word_features_service.dart' as wf;
 
 /// Exact-layout PDF export.
 ///
@@ -22,6 +24,73 @@ import 'text_style_presets.dart';
 /// bundled OFL fonts (Noto Nastaliq Urdu / Gulzar / Noto Naskh Arabic),
 /// because the `pdf` package has no OpenType GSUB shaping and would
 /// break Nastaliq joining (or fail on missing presentation-form glyphs).
+/// Print options layered on top of the exact-layout export.
+///
+/// [bleedMm] grows the sheet on every side and extends the page
+/// background into the bleed (content stays at trim position, offset
+/// by the bleed). [cropMarks] adds trim marks outside the bleed area
+/// (2 mm gap + 5 mm marks), growing the sheet further. [headerFooter]
+/// (null = off) stamps a running header/footer with real page numbers
+/// on every page; a page that already carries master page-number /
+/// header furniture is skipped for that line so nothing doubles up.
+/// [startPageNumber] is the printed number of the first page.
+class PdfExportOptions {
+  const PdfExportOptions({
+    this.bleedMm = 0,
+    this.cropMarks = false,
+    this.headerFooter,
+    this.startPageNumber = 1,
+  });
+
+  final double bleedMm;
+  final bool cropMarks;
+  final wf.HeaderFooterConfig? headerFooter;
+  final int startPageNumber;
+
+  double get bleedPt => bleedMm.clamp(0, 10).toDouble() * PdfPageFormat.mm;
+
+  /// Space reserved outside the bleed for crop marks (gap + length).
+  double get markSpacePt => cropMarks ? 7 * PdfPageFormat.mm : 0;
+
+  /// Distance from sheet edge to trim edge, per side.
+  double get insetPt => bleedPt + markSpacePt;
+
+  PdfPageFormat sheetFormat(PdfPageFormat trim) => insetPt == 0
+      ? trim
+      : PdfPageFormat(
+          trim.width + insetPt * 2,
+          trim.height + insetPt * 2,
+          marginAll: 0,
+        );
+}
+
+/// Result of [PdfExportService.checkFonts]: which families the project
+/// uses, which are bundled/custom/unknown, and (when PDF bytes are
+/// given) how many embedded font programs the file actually carries.
+class PdfFontCheck {
+  const PdfFontCheck({
+    required this.usedFamilies,
+    required this.unknownFamilies,
+    required this.embeddedFontCount,
+    required this.baseFontNames,
+  });
+
+  final List<String> usedFamilies;
+
+  /// Used families that are neither bundled nor imported custom fonts;
+  /// they render through the Nastaliq fallback chain.
+  final List<String> unknownFamilies;
+
+  /// `/FontFile*` streams found in the PDF bytes (null = not scanned).
+  final int? embeddedFontCount;
+  final List<String> baseFontNames;
+
+  /// Urdu text is rasterised (HarfBuzz-shaped PNG) because the `pdf`
+  /// package cannot shape Nastaliq, so a correct export normally has
+  /// ZERO embedded fonts and needs none at print time.
+  bool get textRasterised => true;
+}
+
 class PdfExportService {
   PdfExportService._();
 
@@ -63,8 +132,61 @@ class PdfExportService {
   /// PDF format at the page's own physical size (units @96 dpi →
   /// points), exactly as designed. This is what makes broadsheet,
   /// tabloid, berliner and custom pages print at true size.
-  static PdfPageFormat formatForPage(NewspaperPage page) =>
-      PdfPageFormat(page.width * 72 / 96, page.height * 72 / 96, marginAll: 0);
+  static PdfPageFormat formatForPage(NewspaperPage page) {
+    // Detected presets use their EXACT mm (legacy rounded units would
+    // give A4 595.5x842.25pt instead of 595.28x841.89, broadsheet
+    // height 1638.75 instead of 1637.95). Custom pages convert units.
+    final preset = PageSizes.detect(page.width, page.height);
+    if (preset != null) return formatForPreset(page, preset);
+    return PdfPageFormat(
+      page.widthMm * PdfPageFormat.mm,
+      page.heightMm * PdfPageFormat.mm,
+      marginAll: 0,
+    );
+  }
+
+  /// Bundled OFL families (pubspec fonts) available to the rasteriser.
+  static const List<String> bundledFontFamilies = [
+    'Noto Nastaliq Urdu',
+    'Gulzar',
+    'Noto Naskh Arabic',
+  ];
+
+  /// Font audit: families used vs bundled/imported, plus an embedded-
+  /// font scan of [pdfBytes] when given. Honest result for this app:
+  /// text is rasterised at ~300 dpi, so fonts are NOT embedded and
+  /// print shops need no font files; unknown families fall back to
+  /// Noto Nastaliq Urdu in the raster.
+  static PdfFontCheck checkFonts(
+    NewspaperProject project, {
+    Uint8List? pdfBytes,
+    Set<String> customFamilies = const {},
+  }) {
+    final used = <String>{
+      for (final page in project.pages)
+        for (final e in page.elements)
+          if (e.text.trim().isNotEmpty) e.fontFamily,
+    }.toList()..sort();
+    final known = {...bundledFontFamilies, ...customFamilies};
+    int? embedded;
+    var baseFonts = <String>[];
+    if (pdfBytes != null) {
+      final raw = latin1.decode(pdfBytes, allowInvalid: true);
+      embedded = RegExp(r'/FontFile[23]?\b').allMatches(raw).length;
+      baseFonts = RegExp(
+        r'/BaseFont\s*/([^\s/<>\[\]()]+)',
+      ).allMatches(raw).map((m) => m.group(1)!).toSet().toList()..sort();
+    }
+    return PdfFontCheck(
+      usedFamilies: used,
+      unknownFamilies: [
+        for (final f in used)
+          if (!known.contains(f)) f,
+      ],
+      embeddedFontCount: embedded,
+      baseFontNames: baseFonts,
+    );
+  }
 
   /// PDF format for an explicit custom millimetre size, as entered
   /// (clamped to [PageSizes.minCustomMm]..[PageSizes.maxCustomMm]).
@@ -725,8 +847,10 @@ class PdfExportService {
     NewspaperPage page,
     double scale,
     double boxWidth,
-    double boxHeight,
-  ) async {
+    double boxHeight, {
+    int pageIndex = 0,
+    int totalPages = 1,
+  }) async {
     final bg = e.backgroundColorValue == null
         ? null
         : PdfColor.fromInt(e.backgroundColorValue!);
@@ -954,7 +1078,33 @@ class PdfExportService {
       case 'table':
         return _tableWidget(e, scale, boxWidth, boxHeight);
       default: // text and any unknown type: render its text, never drop it
-        final shown = displayText(project, e);
+        var shown = displayText(project, e);
+        if (e.extra['master'] == true) {
+          // Master furniture is regenerated for THIS page position, so
+          // duplicate/reorder can never print a stale number/date.
+          shown = switch (e.extra['kind']) {
+            'page-number' => wf.HeaderFooterGenerator.footerFor(
+              project,
+              pageIndex + 1,
+              totalPages,
+            ),
+            'date-line' => wf.HeaderFooterGenerator.dateEditionText(project),
+            _ =>
+              shown
+                  .replaceAll(
+                    '{page}',
+                    wf.HeaderFooterGenerator.pageNumberText(
+                      pageIndex + 1,
+                      totalPages,
+                      style: wf.PageNumberStyle.plain,
+                    ),
+                  )
+                  .replaceAll(
+                    '{date}',
+                    wf.HeaderFooterGenerator.dateEditionText(project),
+                  ),
+          };
+        }
         final partner = wrapPartner(page, e);
         if (partner != null && partner.type == 'image') {
           // Runaround PDF mein bhi: text photo ke gird bands mein.
@@ -1022,17 +1172,82 @@ class PdfExportService {
     }
   }
 
+  /// Crop marks at the trim corners: 2 mm gap from trim/bleed edge,
+  /// 5 mm long, hairline. [inset] = sheet edge → trim edge distance.
+  static List<pw.Widget> _cropMarks(PdfPageFormat trim, double inset) {
+    const gap = 2 * PdfPageFormat.mm;
+    const len = 5 * PdfPageFormat.mm;
+    const t = 0.5; // hairline pt
+    final x0 = inset, y0 = inset;
+    final x1 = inset + trim.width, y1 = inset + trim.height;
+    pw.Widget h(double left, double top) => pw.Positioned(
+      left: left,
+      top: top - t / 2,
+      child: pw.Container(width: len, height: t, color: PdfColors.black),
+    );
+    pw.Widget v(double left, double top) => pw.Positioned(
+      left: left - t / 2,
+      top: top,
+      child: pw.Container(width: t, height: len, color: PdfColors.black),
+    );
+    return [
+      // horizontal marks (left/right of each trim corner)
+      h(x0 - gap - len, y0), h(x1 + gap, y0),
+      h(x0 - gap - len, y1), h(x1 + gap, y1),
+      // vertical marks (above/below each trim corner)
+      v(x0, y0 - gap - len), v(x0, y1 + gap),
+      v(x1, y0 - gap - len), v(x1, y1 + gap),
+    ];
+  }
+
+  /// Running header/footer line stamped inside the trim area.
+  static Future<pw.Widget> _headerFooterLine(
+    String text,
+    double trimWidth,
+    double scale,
+  ) async {
+    final e = PageElement(
+      id: 'hf',
+      type: 'text',
+      text: text,
+      fontSize: 14,
+      fontWeight: 600,
+      alignment: 'center',
+    );
+    final h = 20 * scale;
+    return pw.SizedBox(
+      width: trimWidth,
+      height: h,
+      child: await _styledText(
+        e,
+        scale,
+        trimWidth,
+        h,
+        align: TextAlign.center,
+        maxLines: 1,
+        fitSingleLine: true,
+        centerVertically: true,
+        horizontalPadding: 24 * scale,
+        applyTextEffects: false,
+        applyOutlineShadow: false,
+        applyLetterSpacing: false,
+      ),
+    );
+  }
+
   /// Builds the PDF. [size] is a preset id/name ('broadsheet',
   /// 'tabloid', 'berliner', 'A3', 'A4') forcing every page onto that
   /// sheet, or 'auto' (default) / 'custom' exporting each page at its
-  /// own physical size — so mixed-size projects keep every page true.
-  /// [customWidthMm]+[customHeightMm] (both required) override [size]
-  /// with one explicit custom sheet for all pages.
+  /// own exact physical size — so mixed-size projects keep every page
+  /// true. [customWidthMm]+[customHeightMm] (both required) override
+  /// [size] with one explicit custom sheet for all pages. [options]
+  /// adds bleed/crop marks and running header/footer page numbering.
   static Future<Uint8List> buildPdf(
     NewspaperProject project, {
     String size = PageSizes.autoId,
     double? customWidthMm,
     double? customHeightMm,
+    PdfExportOptions options = const PdfExportOptions(),
   }) async {
     try {
       await CustomFontService.loadAll();
@@ -1041,12 +1256,17 @@ class PdfExportService {
     final customFormat = (customWidthMm != null && customHeightMm != null)
         ? formatForCustomMm(customWidthMm, customHeightMm)
         : null;
-    for (final page in project.pages) {
-      final format = customFormat ?? formatFor(page, size);
-      final scale = format.width / page.width;
+    final total = project.pages.length;
+    for (var i = 0; i < total; i++) {
+      final page = project.pages[i];
+      final trim = customFormat ?? formatFor(page, size);
+      final sheet = options.sheetFormat(trim);
+      final inset = options.insetPt;
+      final scale = trim.width / page.width;
       // Hidden elements never print; layer order back-to-front.
       final elements = dt.visibleInLayerOrder(page.elements);
       final children = <pw.Widget>[
+        // Background fills the whole sheet, extending into the bleed.
         pw.Positioned.fill(
           child: pw.Container(
             color: PdfColor.fromInt(page.backgroundColorValue),
@@ -1054,7 +1274,7 @@ class PdfExportService {
         ),
       ];
       for (final e in elements) {
-        final rect = elementRect(e, page, format);
+        final rect = elementRect(e, page, trim);
         pw.Widget child = pw.SizedBox(
           width: rect.width,
           height: rect.height,
@@ -1065,6 +1285,8 @@ class PdfExportService {
             scale,
             rect.width,
             rect.height,
+            pageIndex: i,
+            totalPages: total,
           ),
         );
         if (e.rotation != 0) {
@@ -1078,12 +1300,59 @@ class PdfExportService {
           child = pw.Opacity(opacity: opacity, child: child);
         }
         children.add(
-          pw.Positioned(left: rect.left, top: rect.top, child: child),
+          pw.Positioned(
+            left: inset + rect.left,
+            top: inset + rect.top,
+            child: child,
+          ),
         );
       }
+      final hf = options.headerFooter;
+      if (hf != null) {
+        final printed = options.startPageNumber + i;
+        final hasMasterNumber = elements.any(
+          (e) => e.extra['master'] == true && e.extra['kind'] == 'page-number',
+        );
+        final hasHeader = elements.any((e) => e.extra['role'] == 'header');
+        final header = hasHeader
+            ? ''
+            : wf.HeaderFooterGenerator.headerFor(
+                project,
+                printed,
+                options.startPageNumber + total - 1,
+                hf,
+              );
+        final footer = hasMasterNumber
+            ? ''
+            : wf.HeaderFooterGenerator.footerFor(
+                project,
+                printed,
+                options.startPageNumber + total - 1,
+                hf,
+              );
+        if (header.trim().isNotEmpty) {
+          children.add(
+            pw.Positioned(
+              left: inset,
+              top: inset + 4 * PdfPageFormat.mm,
+              child: await _headerFooterLine(header, trim.width, scale),
+            ),
+          );
+        }
+        if (footer.trim().isNotEmpty) {
+          children.add(
+            pw.Positioned(
+              left: inset,
+              top: inset + trim.height - 4 * PdfPageFormat.mm - 20 * scale,
+              child: await _headerFooterLine(footer, trim.width, scale),
+            ),
+          );
+        }
+      }
+      if (options.cropMarks) children.addAll(_cropMarks(trim, inset));
       doc.addPage(
         pw.Page(
-          pageFormat: format,
+          pageFormat: sheet,
           build: (_) => pw.Stack(
             fit: pw.StackFit.expand,
             overflow: pw.Overflow.clip,

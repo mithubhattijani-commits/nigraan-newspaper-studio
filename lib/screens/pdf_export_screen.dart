@@ -6,6 +6,8 @@ import 'package:printing/printing.dart';
 
 import '../models/project.dart';
 import '../services/pdf_export_service.dart';
+import '../services/text_style_presets.dart';
+import '../services/word_features_service.dart' as wf;
 
 /// PDF export: exact page layout (every element at its saved position,
 /// masthead/banner/line included) with bundled OFL Urdu fonts.
@@ -70,6 +72,42 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
 
   bool _busy = false;
   String? _status;
+  bool _pageNumbers = true;
+  bool _header = false;
+  bool _bleed = false;
+  bool _cropMarks = false;
+  PdfFontCheck? _fontCheck;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _refreshFontCheck();
+  }
+
+  Future<void> _refreshFontCheck() async {
+    final project = widget.project;
+    if (project == null) return;
+    final custom = (await CustomFontService.families()).toSet();
+    if (mounted) {
+      setState(
+        () => _fontCheck = PdfExportService.checkFonts(
+          project,
+          customFamilies: custom,
+        ),
+      );
+    }
+  }
+
+  PdfExportOptions get _options => PdfExportOptions(
+    bleedMm: _bleed ? 3 : 0,
+    cropMarks: _cropMarks,
+    headerFooter: (_pageNumbers || _header)
+        ? wf.HeaderFooterConfig(
+            headerTemplate: _header ? '{newspaper} — {date}' : '',
+            footerTemplate: _pageNumbers ? '{pageLabel} | {website}' : '',
+          )
+        : null,
+  );
 
   double? get _customWidthMm => double.tryParse(_customWidth.text.trim());
   double? get _customHeightMm => double.tryParse(_customHeight.text.trim());
@@ -104,12 +142,44 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
     return PdfExportService.formatFor(project.pages.first, _size);
   }
 
-  Future<Uint8List> _buildPdf() => PdfExportService.buildPdf(
-    widget.project!,
-    size: _size,
-    customWidthMm: _size == PageSizes.customId ? _customWidthMm : null,
-    customHeightMm: _size == PageSizes.customId ? _customHeightMm : null,
-  );
+  Future<Uint8List> _buildPdf() async {
+    final bytes = await PdfExportService.buildPdf(
+      widget.project!,
+      size: _size,
+      customWidthMm: _size == PageSizes.customId ? _customWidthMm : null,
+      customHeightMm: _size == PageSizes.customId ? _customHeightMm : null,
+      options: _options,
+    );
+    // Font-embed scan of the actual file just built.
+    final custom = (await CustomFontService.families()).toSet();
+    if (mounted) {
+      setState(
+        () => _fontCheck = PdfExportService.checkFonts(
+          widget.project!,
+          pdfBytes: bytes,
+          customFamilies: custom,
+        ),
+      );
+    }
+    return bytes;
+  }
+
+  Future<void> _preview() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('PDF Preview')),
+          body: PdfPreview(
+            build: (_) => _buildPdf(),
+            pdfFileName: _filename,
+            canChangePageFormat: false,
+            canChangeOrientation: false,
+            canDebug: false,
+          ),
+        ),
+      ),
+    );
+  }
 
   String get _sizeFileLabel => switch (_size) {
     PageSizes.autoId => 'Auto',
@@ -272,7 +342,48 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
               ),
             ),
           ],
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
+          Text('Print options', style: theme.textTheme.titleMedium),
+          SwitchListTile(
+            value: _pageNumbers,
+            onChanged: (v) => setState(() => _pageNumbers = v),
+            title: const Text('Page number (footer)'),
+            subtitle: const Text(
+              'Har page par sahi number; master footer wale page par double nahi hoga.',
+            ),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+          SwitchListTile(
+            value: _header,
+            onChanged: (v) => setState(() => _header = v),
+            title: const Text('Header (akhbar + date)'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+          SwitchListTile(
+            value: _bleed,
+            onChanged: (v) => setState(() => _bleed = v),
+            title: const Text('Bleed 3 mm'),
+            subtitle: const Text('Press printing ke liye kinare extra.'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+          SwitchListTile(
+            value: _cropMarks,
+            onChanged: (v) => setState(() => _cropMarks = v),
+            title: const Text('Crop marks'),
+            subtitle: const Text('Trim line ke nishan sheet par.'),
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _canExport ? _preview : null,
+            icon: const Icon(Icons.preview_outlined),
+            label: const Text('PDF preview dekhen'),
+          ),
+          const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: _canExport ? _share : null,
             icon: const Icon(Icons.share_outlined),
@@ -299,12 +410,22 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                     style: theme.textTheme.titleSmall,
                   ),
                   const SizedBox(height: 8),
+                  if (_fontCheck != null) ...[
+                    Text(
+                      'Fonts used: '
+                      '${_fontCheck!.usedFamilies.isEmpty ? '—' : _fontCheck!.usedFamilies.join(', ')}'
+                      '${_fontCheck!.unknownFamilies.isEmpty ? '' : '\nUnknown (Nastaliq fallback): ${_fontCheck!.unknownFamilies.join(', ')}'}'
+                      '${_fontCheck!.embeddedFontCount == null ? '' : '\nEmbedded fonts in last PDF: ${_fontCheck!.embeddedFontCount} (text raster hai, ye theek hai)'}',
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   const Text(
                     '• Ye PDF RGB colour mein banti hai. CMYK chahiye to '
                     'printing press / print shop ko PDF convert karni hogi — '
                     'app CMYK PDF nahi banati.\n'
-                    '• Bundled Urdu fonts (Noto Nastaliq Urdu, Gulzar, '
-                    'Noto Naskh Arabic) PDF mein embed hote hain.\n'
+                    '• Urdu text sahi shaping ke saath ~300 dpi image '
+                    'ban kar PDF mein jata hai — fonts embed nahi hote '
+                    'aur print shop ko font files nahi chahiyein.\n'
                     '• Har element apni exact jagah par jata hai — '
                     'masthead, banner, lines, headlines, text aur edited '
                     'photos sab shamil hain.',

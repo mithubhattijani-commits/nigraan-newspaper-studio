@@ -1,6 +1,18 @@
 import 'dart:math' as math;
 
 import '../models/project.dart';
+import 'column_engine.dart';
+
+export 'column_engine.dart'
+    show
+        ColumnFlowMode,
+        ColumnFormatResult,
+        applyColumnFormat,
+        autoColumnCount,
+        baqiaFromTag,
+        baqiaToTag,
+        normalizeColumnCount,
+        supportedColumnCounts;
 
 /// One-tap newspaper layout tools (InPage-style, original implementation):
 /// text runaround/wrap around a photo, linked columns with baqia flow,
@@ -78,45 +90,85 @@ int capacityChars(
   return charsPerLine * lines;
 }
 
-int elementCapacity(PageElement e) =>
-    capacityChars(e.width, e.height, e.fontSize, e.lineHeight);
+int elementCapacity(PageElement e) => capacityChars(
+  e.width - insetOf(e) * 2,
+  e.height - insetOf(e) * 2,
+  e.fontSize,
+  e.lineHeight,
+);
 
-/// Splits [text] word-by-word into [capacities] slices.
+/// Splits [text] word-by-word into [capacities] slices (rune
+/// counts). Paragraph breaks survive the split and a single very
+/// long word is hard-split only at a grapheme-safe boundary.
 /// Returns the slices and whatever did not fit (baqia overflow).
 ({List<String> slices, String overflow}) splitByCapacities(
   String text,
   List<int> capacities,
 ) {
-  final words = text
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((w) => w.isNotEmpty)
-      .toList();
+  final paras = [
+    for (final para in text.split(RegExp(r'\n+')))
+      if (para.trim().isNotEmpty)
+        para.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList(),
+  ];
+  var para = 0, word = 0, offset = 0;
+  String remaining() {
+    final parts = <String>[];
+    for (var pi = para; pi < paras.length; pi++) {
+      final words = <String>[];
+      for (var wi = pi == para ? word : 0; wi < paras[pi].length; wi++) {
+        var w = paras[pi][wi];
+        if (pi == para && wi == word && offset > 0) {
+          w = safeSplitWord(w, offset).rest;
+        }
+        if (w.isNotEmpty) words.add(w);
+      }
+      if (words.isNotEmpty) parts.add(words.join(' '));
+    }
+    return parts.join('\n');
+  }
+
   final slices = <String>[];
-  var wi = 0;
   for (final cap in capacities) {
-    if (cap <= 0 || wi >= words.length) {
+    if (cap <= 0 || para >= paras.length) {
       slices.add('');
       continue;
     }
     final buf = StringBuffer();
-    while (wi < words.length) {
-      final word = words[wi];
-      final add = buf.isEmpty ? word.length : word.length + 1;
-      if (buf.length + add > cap && buf.isNotEmpty) break;
-      if (buf.isNotEmpty) buf.write(' ');
-      if (word.length > cap && buf.isEmpty) {
+    var used = 0;
+    while (para < paras.length) {
+      var w = paras[para][word];
+      if (offset > 0) w = safeSplitWord(w, offset).rest;
+      final joiner = buf.isEmpty ? '' : (word == 0 && offset == 0 ? '\n' : ' ');
+      final add = joiner.length + w.runes.length;
+      if (used + add > cap && buf.isNotEmpty) break;
+      if (used + add > cap && buf.isEmpty) {
         // Single very long word: hard-split so flow never stalls.
-        buf.write(word.substring(0, cap));
-        words[wi] = word.substring(cap);
+        final split = safeSplitWord(w, cap);
+        buf.write(split.head);
+        offset += split.head.runes.length;
+        if (split.rest.isEmpty) {
+          word++;
+          offset = 0;
+          if (word >= paras[para].length) {
+            para++;
+            word = 0;
+          }
+        }
         break;
       }
-      buf.write(word);
-      wi++;
+      buf.write(joiner);
+      buf.write(w);
+      used += add;
+      word++;
+      offset = 0;
+      if (word >= paras[para].length) {
+        para++;
+        word = 0;
+      }
     }
     slices.add(buf.toString());
   }
-  return (slices: slices, overflow: words.sublist(wi).join(' '));
+  return (slices: slices, overflow: remaining());
 }
 
 /// All elements of [e]'s link group across the project, in flow order.
@@ -127,7 +179,10 @@ List<PageElement> linkedGroup(NewspaperProject project, PageElement e) {
       <PageElement>[
         for (final page in project.pages)
           for (final el in page.elements)
-            if (el.extra['linkGroup']?.toString() == group) el,
+            // Baqia tags carry the group id too; they are not columns.
+            if (el.extra['linkGroup']?.toString() == group &&
+                el.extra['kind'] != 'baqia-tag')
+              el,
       ]..sort(
         (a, b) => ((a.extra['linkOrder'] as num?)?.toInt() ?? 0).compareTo(
           (b.extra['linkOrder'] as num?)?.toInt() ?? 0,
@@ -135,6 +190,17 @@ List<PageElement> linkedGroup(NewspaperProject project, PageElement e) {
       );
   return all.isEmpty ? [e] : all;
 }
+
+/// Column-engine flow for a whole link group: balanced when the
+/// source box says so, legacy fill otherwise, baqia sets balanced
+/// separately. Designer and PDF export both read through here, so
+/// they always show identical slices.
+ColumnFlowResult flowLinkedGroup(List<PageElement> group) => flowTextIntoBoxes(
+  group.first.text,
+  [for (final e in group) ColumnBoxSpec.fromElement(e, inset: insetOf(e))],
+  mode: columnFlowModeOf(group.first),
+  setIds: [for (final e in group) (e.extra['columnSet'] as num?)?.toInt() ?? 0],
+);
 
 /// Text actually shown inside [e]: for linked columns this is [e]'s
 /// slice of the source text (order 0), so editing the source or
@@ -144,10 +210,7 @@ String displayText(NewspaperProject project, PageElement e) {
   final group = linkedGroup(project, e);
   final index = group.indexWhere((el) => el.id == e.id);
   if (index < 0) return e.text;
-  final result = splitByCapacities(
-    group.first.text,
-    group.map(elementCapacity).toList(),
-  );
+  final result = flowLinkedGroup(group);
   return index < result.slices.length ? result.slices[index] : '';
 }
 
@@ -156,10 +219,7 @@ bool linkedOverflow(NewspaperProject project, PageElement e) {
   if (e.extra['linkGroup'] == null) return false;
   final group = linkedGroup(project, e);
   if (group.last.id != e.id) return false;
-  return splitByCapacities(
-    group.first.text,
-    group.map(elementCapacity).toList(),
-  ).overflow.isNotEmpty;
+  return flowLinkedGroup(group).hasOverflow;
 }
 
 /// Runaround segments: [text] flowed around [photo] (expanded by
@@ -209,8 +269,8 @@ List<WrapSegment> wrapSegments({
   final caps = bands
       .map(
         (b) => capacityChars(
-          b.w,
-          b.h,
+          b.w - insetOf(textElement) * 2,
+          b.h - insetOf(textElement) * 2,
           textElement.fontSize,
           textElement.lineHeight,
         ),

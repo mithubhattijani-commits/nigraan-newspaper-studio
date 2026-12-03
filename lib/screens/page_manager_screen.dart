@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../models/project.dart';
+import '../services/column_engine.dart';
 import 'page_designer_screen.dart';
 
 /// Page manager for Nigraan Newspaper Studio: add, duplicate, rename,
@@ -69,7 +70,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
     var columns = 6;
     for (final e in last.elements) {
       if (e.type == 'masthead') {
-        columns = ((e.extra['columns'] as num?)?.toInt() ?? 6).clamp(2, 6);
+        columns = normalizeColumnCount(e.extra['columns']);
       }
     }
     final page = NewspaperPage(
@@ -82,6 +83,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
     page.elements.add(_makeMasthead(page, columns: columns));
     setState(() {
       _project.pages.add(page);
+      _project.renumberPages();
       _project.touch();
     });
     ScaffoldMessenger.of(context)
@@ -89,23 +91,8 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
   }
 
   void _duplicatePage(int index) {
-    final source = _project.pages[index];
-    final copy = NewspaperPage(
-      id: _newId('page'),
-      name: '${source.name} copy',
-      width: source.width,
-      height: source.height,
-      backgroundColorValue: source.backgroundColorValue,
-      extra: Map.of(source.extra),
-      elements: source.elements.map((e) {
-        final json = e.toJson()..['id'] = _newId(e.type);
-        return PageElement.fromJson(json);
-      }).toList(),
-    );
-    setState(() {
-      _project.pages.insert(index + 1, copy);
-      _project.touch();
-    });
+    // Model op: deep copy + fresh element ids + renumber.
+    setState(() => _project.duplicatePage(index));
   }
 
   Future<void> _deletePage(int index) async {
@@ -136,10 +123,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() {
-      _project.pages.removeAt(index);
-      _project.touch();
-    });
+    setState(() => _project.removePage(index));
   }
 
   Future<void> _renamePage(int index) async {
@@ -325,22 +309,12 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
   }
 
   void _movePage(int index, int delta) {
-    final target = index + delta;
-    if (target < 0 || target >= _project.pages.length) return;
-    setState(() {
-      final page = _project.pages.removeAt(index);
-      _project.pages.insert(target, page);
-      _project.touch();
-    });
+    setState(() => _project.movePage(index, index + delta));
   }
 
   void _onReorder(int oldIndex, int newIndex) {
     // onReorderItem already adjusts newIndex for the removed item.
-    setState(() {
-      final page = _project.pages.removeAt(oldIndex);
-      _project.pages.insert(newIndex, page);
-      _project.touch();
-    });
+    setState(() => _project.movePage(oldIndex, newIndex));
   }
 
   Future<void> _openInDesigner(int index) async {
@@ -576,7 +550,7 @@ class _PagePreview extends StatelessWidget {
       width: width,
       height: height,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: Color(page.backgroundColorValue),
         border: Border.all(color: const Color(0xFFB9C0CC)),
       ),
       child: ClipRect(

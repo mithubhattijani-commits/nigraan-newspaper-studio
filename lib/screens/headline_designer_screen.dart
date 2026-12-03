@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../models/project.dart';
 import '../services/text_style_presets.dart';
 import '../services/remote_config.dart';
+import '../services/layout_assistant_service.dart';
 
 /// Headline / text style designer.
 ///
@@ -321,6 +322,75 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
     ],
   );
 
+  /// Layout-assistant hint: suggested size for the page width, lines at
+  /// the current size, and typography warnings. Measure-only — the
+  /// headline text is never changed.
+  Widget _assistantHint() {
+    final text = _controller.text.trim();
+    if (text.isEmpty) return const SizedBox.shrink();
+    final page = _project.pages[_pageIndex];
+    final boxWidth = (page.width - 48).clamp(120.0, 2000.0);
+    final sug = suggestHeadlineFontSize(
+      text,
+      boxWidth: boxWidth,
+      fontFamily: _style.fontFamily,
+    );
+    final est = estimateTextFit(
+      text,
+      width: boxWidth,
+      height: double.infinity,
+      fontSize: _style.fontSize,
+      lineHeight: _style.lineHeight,
+      fontFamily: _style.fontFamily,
+      fontWeight: _style.fontWeight,
+    );
+    final warnings = <String>[
+      if (est.linesNeeded > 2)
+        'Is size par ${est.linesNeeded} lines lagen gi — '
+            '${sug.fontSize.round()}pt par 2 line mein aye gi.',
+      if (_style.letterSpacing > 0.2 && hasUrduScript(text))
+        'Letter spacing Urdu haroof ka jor tor deti hai — 0 rakhen.',
+      if ((_style.fontFamily == 'Noto Nastaliq Urdu' ||
+              _style.fontFamily == 'Gulzar') &&
+          _style.lineHeight < 1.35)
+        'Line spacing kam hai — Nastaliq lines kat sakti hain.',
+      if (contrastRatio(
+            _style.colorValue,
+            _style.backgroundColorValue ?? 0xFFFFFFFF,
+          ) <
+          3)
+        'Text/background contrast kam hai — parhna mushkil ho ga.',
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Assistant: is page width ke liye munasib size '
+              '~${sug.fontSize.round()}pt hai '
+              '(abhi ${_style.fontSize.round()}pt, '
+              '${est.linesNeeded} line). Text nahi badla gaya.',
+            ),
+            for (final w in warnings)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.warning_amber_outlined, size: 18),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(w)),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -361,6 +431,8 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
           const Text('Preview', style: TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 8),
           _preview(),
+          const SizedBox(height: 12),
+          _assistantHint(),
           const SizedBox(height: 16),
           const Text(
             'Style presets (tap = apply, long-press custom = delete)',
