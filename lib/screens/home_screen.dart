@@ -16,8 +16,11 @@ import 'settings_screen.dart';
 import 'templates_screen.dart';
 import 'urdu_composing_screen.dart';
 
-/// Dashboard: module tiles + recent projects. All work is offline/manual;
-/// edits to the current project are autosaved on return from a module.
+/// Home asaan rakha hai: upar sirf 3 bare numbered steps samne hain
+/// (1 Khabar, 2 Photo, 3 Page/PDF). Baqi saare purane options
+/// 'Mazeed Tools' section mein peeche hain — koi option delete nahi.
+/// Recent projects aur storage format bilkul waisa hi hai jaisa pehle tha;
+/// module se wapas aane par project autosave ho jata hai.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -30,6 +33,11 @@ class _HomeScreenState extends State<HomeScreen> {
   NewspaperProject? _current;
   bool _loading = true;
   RemoteConfig _remote = RemoteConfig.defaults;
+
+  /// Guided flow ki simple state: konsa step agla suggest karna hai
+  /// (1..3), ya null jab teeno step ho jayein.
+  int? _suggestedStep = 1;
+  final Set<int> _doneSteps = {};
 
   @override
   void initState() {
@@ -102,6 +110,29 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  /// Step kholo; wapas aane par woh step 'ho gaya' mark karo aur
+  /// agla step highlight/suggest karo.
+  Future<void> _openStep(
+    int step,
+    Widget Function(NewspaperProject p) build,
+  ) async {
+    await _openModule(build);
+    if (!mounted) return;
+    setState(() {
+      _doneSteps.add(step);
+      _suggestedStep = step >= 3 ? null : step + 1;
+    });
+  }
+
+  Future<void> _openSettings() async {
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute(builder: (_) => SettingsScreen(project: _current)),
+      );
+    } catch (_) {}
+    await _reload();
+  }
+
   Future<void> _newNewspaper() async {
     final controller = TextEditingController(text: 'Roznama Nigraan');
     final title = await showDialog<String>(
@@ -163,40 +194,141 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  String get _suggestionText {
+    switch (_suggestedStep) {
+      case 1:
+        return _doneSteps.isEmpty
+            ? 'Shuru karein: Step 1 dabayein aur khabar likhein / paste karein.'
+            : 'Agla step: 1. Khabar likhein / paste karein.';
+      case 2:
+        return 'Agla step: 2. Photo lagayein. '
+            'Photo na ho to seedha Step 3 par jayein.';
+      case 3:
+        return 'Agla step: 3. Page banayein / PDF.';
+      default:
+        return 'Teeno step ho gaye. PDF dobara banana ho to Step 3 '
+            'ya Mazeed Tools mein PDF Banayein dabayein.';
+    }
+  }
+
+  /// Ek bara numbered step card. [smallLabel] ho to card ke andar
+  /// ek chhota doosra rasta bhi dikhta hai (masalan Urdu Composing).
+  Widget _stepCard({
+    required int step,
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required VoidCallback onTap,
+    String? smallLabel,
+    IconData? smallIcon,
+    VoidCallback? onSmallTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final suggested = _suggestedStep == step;
+    final done = _doneSteps.contains(step);
+    return Card(
+      color: suggested ? scheme.primaryContainer : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: suggested ? scheme.primary : scheme.outlineVariant,
+          width: suggested ? 2.5 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: suggested || done
+                        ? scheme.primary
+                        : scheme.surfaceContainerHighest,
+                    foregroundColor: suggested || done
+                        ? scheme.onPrimary
+                        : scheme.onSurface,
+                    child: done
+                        ? const Icon(Icons.check, size: 26)
+                        : Text(
+                            '$step',
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title,
+                                style: const TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            if (suggested)
+                              Chip(
+                                label: const Text('Agla step'),
+                                visualDensity: VisualDensity.compact,
+                                backgroundColor: scheme.primary,
+                                labelStyle: TextStyle(
+                                  color: scheme.onPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(subtitle, style: const TextStyle(fontSize: 14)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(icon, size: 30, color: scheme.primary),
+                  const Icon(Icons.chevron_right, size: 28),
+                ],
+              ),
+            ),
+          ),
+          if (smallLabel != null && onSmallTap != null) ...[
+            const Divider(height: 1),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onSmallTap,
+                icon: Icon(smallIcon ?? Icons.arrow_forward, size: 20),
+                label: Text(smallLabel, style: const TextStyle(fontSize: 15)),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    // Asaan workflow (TOOLS-RESEARCH.md): template -> khabar paste ->
-    // photo -> auto layout/design -> PDF. Sirf zaroori tools.
-    final tiles = <(IconData, String, String, VoidCallback)>[
+    // Mazeed Tools: baqi saare purane options yahan peeche hain.
+    // Koi option delete nahi kiya gaya.
+    final moreTools = <(IconData, String, String, VoidCallback)>[
       (
         Icons.view_quilt,
-        '1. Template Chunein',
+        'Templates',
         'Front page / ready layouts',
         () => _openModule((p) => TemplatesScreen(project: p)),
-      ),
-      (
-        Icons.auto_awesome,
-        '2. Khabar Paste',
-        'Khabar paste, auto layout',
-        () => _openModule((p) => AiGeneratorScreen(project: p)),
-      ),
-      (
-        Icons.translate,
-        'Urdu Composing',
-        'Nastaliq / Naskh likhai',
-        () => _openModule((p) => UrduComposingScreen(project: p)),
-      ),
-      (
-        Icons.photo_library,
-        '3. Photo Lagayein',
-        'Crop, enhance, caption',
-        () => _openModule((p) => PhotoStudioScreen(project: p)),
-      ),
-      (
-        Icons.dashboard_customize,
-        '4. Auto Layout / Design',
-        'Columns, boxes, design badlein',
-        () => _openModule((p) => PageDesignerScreen(project: p)),
       ),
       (
         Icons.title,
@@ -224,28 +356,26 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       (
         Icons.picture_as_pdf,
-        '5. PDF Banayein',
+        'PDF Banayein',
         'A3/A4 PDF, share / print',
         () => _openModule((p) => PdfExportScreen(project: p)),
+      ),
+      (
+        Icons.dashboard_customize,
+        'Auto Layout / Design',
+        'Columns, boxes, design badlein',
+        () => _openModule((p) => PageDesignerScreen(project: p)),
+      ),
+      (
+        Icons.library_books,
+        'Page Manager',
+        'Pages dekhein / badlein',
+        () => _openModule((p) => PageManagerScreen(project: p)),
       ),
       (Icons.add_circle, 'New Newspaper', 'Naya akhbar banao', _newNewspaper),
       (Icons.folder_open, 'Open', 'Purana project kholo', _openProjects),
       (Icons.newspaper, 'My Projects', 'Sab projects', _openProjects),
-      (
-        Icons.settings,
-        'Settings',
-        'Branding / masthead',
-        () async {
-          try {
-            await Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => SettingsScreen(project: _current),
-              ),
-            );
-          } catch (_) {}
-          await _reload();
-        },
-      ),
+      (Icons.settings, 'Settings', 'Branding / masthead', _openSettings),
     ];
 
     return Scaffold(
@@ -260,7 +390,7 @@ class _HomeScreenState extends State<HomeScreen> {
           IconButton(
             icon: const Icon(Icons.settings),
             tooltip: 'Settings',
-            onPressed: tiles.last.$4,
+            onPressed: _openSettings,
           ),
         ],
       ),
@@ -278,7 +408,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           textDirection: TextDirection.rtl,
                           child: Text(
                             _remote.brand('newspaperName', 'روزنامہ نگراں'),
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 36,
                               fontWeight: FontWeight.w800,
                             ),
@@ -288,13 +418,14 @@ class _HomeScreenState extends State<HomeScreen> {
                           textDirection: TextDirection.rtl,
                           child: Text(
                             _remote.brand('tagline', 'عوام کی آواز'),
-                            style: TextStyle(fontSize: 16),
+                            style: const TextStyle(fontSize: 16),
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           _current == null
-                              ? 'Abhi koi project nahi — New Newspaper se shuru karein.'
+                              ? 'Abhi koi project nahi — Step 1 dabayein, '
+                                    'project khud ban jayega.'
                               : 'Current: ${_current!.title} • '
                                     '${_current!.pages.length} page(s) • ${_current!.date}',
                         ),
@@ -312,7 +443,69 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                 ],
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
+                Text(
+                  'Akhbar banayein — sirf 3 step',
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Ek ek karke step dabayein. Wapas aane par agla step '
+                  'khud highlight ho jayega.',
+                ),
+                const SizedBox(height: 12),
+                _stepCard(
+                  step: 1,
+                  icon: Icons.auto_awesome,
+                  title: '1. Khabar likhein / paste karein',
+                  subtitle: 'Khabar paste karein, page khud ban jayega',
+                  onTap: () =>
+                      _openStep(1, (p) => AiGeneratorScreen(project: p)),
+                  smallLabel: 'Urdu Composing se likhein',
+                  smallIcon: Icons.translate,
+                  onSmallTap: () =>
+                      _openStep(1, (p) => UrduComposingScreen(project: p)),
+                ),
+                const SizedBox(height: 12),
+                _stepCard(
+                  step: 2,
+                  icon: Icons.photo_library,
+                  title: '2. Photo lagayein',
+                  subtitle: 'Optional hai — crop, enhance, caption',
+                  onTap: () =>
+                      _openStep(2, (p) => PhotoStudioScreen(project: p)),
+                ),
+                const SizedBox(height: 12),
+                _stepCard(
+                  step: 3,
+                  icon: Icons.dashboard_customize,
+                  title: '3. Page banayein / PDF',
+                  subtitle: 'Page design dekhein / badlein, phir PDF banayein',
+                  onTap: () =>
+                      _openStep(3, (p) => PageDesignerScreen(project: p)),
+                  smallLabel: 'Seedha PDF banayein (A3/A4)',
+                  smallIcon: Icons.picture_as_pdf,
+                  onSmallTap: () =>
+                      _openStep(3, (p) => PdfExportScreen(project: p)),
+                ),
+                const SizedBox(height: 12),
+                Card(
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  child: ListTile(
+                    leading: const Icon(Icons.lightbulb_outline),
+                    title: Text(_suggestionText),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  'Mazeed Tools',
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                const Text('Baqi saare tools yahan hain.'),
+                const SizedBox(height: 12),
                 GridView.count(
                   crossAxisCount: 3,
                   shrinkWrap: true,
@@ -321,7 +514,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   crossAxisSpacing: 10,
                   childAspectRatio: 0.92,
                   children: [
-                    for (final t in tiles)
+                    for (final t in moreTools)
                       Card(
                         child: InkWell(
                           borderRadius: BorderRadius.circular(14),

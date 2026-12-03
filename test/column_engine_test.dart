@@ -23,6 +23,10 @@ List<String> wordsOf(String text) =>
 void main() {
   test('column counts snap to 2/3/4/5/6/8', () {
     expect(supportedColumnCounts, [2, 3, 4, 5, 6, 8]);
+    // Broadsheet-first: nayi masthead default 8, chip order mein
+    // 8 samne, baqi sab counts maujood; legacy fallback 6 hi hai.
+    expect(defaultColumnCount, 8);
+    expect(columnCountsFrontFirst, [8, 2, 3, 4, 5, 6]);
     expect(normalizeColumnCount(8), 8);
     expect(normalizeColumnCount(7), 8); // 8-column template, was clamped to 6
     expect(normalizeColumnCount(1), 2);

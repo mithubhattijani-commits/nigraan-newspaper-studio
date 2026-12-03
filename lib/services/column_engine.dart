@@ -30,6 +30,16 @@ import '../models/project.dart';
 /// Column counts offered by the one-click format and page setup.
 const supportedColumnCounts = <int>[2, 3, 4, 5, 6, 8];
 
+/// Default column count for a NEW page/masthead (broadsheet-first:
+/// 8 columns). Legacy projects keep their saved count — the
+/// [normalizeColumnCount] fallback stays 6 so a masthead saved
+/// without a count does not silently change on open.
+const defaultColumnCount = 8;
+
+/// UI chip order: 8 samne (front), baqi sab counts bhi maujood.
+/// [supportedColumnCounts] stays ascending for snap/auto logic.
+const columnCountsFrontFirst = <int>[8, 2, 3, 4, 5, 6];
+
 /// Snaps any stored/requested count to a supported one (7 -> 8,
 /// 1 -> 2, 99 -> 8). Null/invalid falls back to [fallback].
 int normalizeColumnCount(Object? value, {int fallback = 6}) {

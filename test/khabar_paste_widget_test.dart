@@ -29,6 +29,10 @@ void main() {
     );
     await tester.pump();
 
+    // Drill-in: pehle main tools ki line, Add tap par sub-tools.
+    expect(find.text('Khabar Paste'), findsNothing);
+    await tester.tap(find.text('Add'));
+    await tester.pump();
     await tester.tap(find.text('Khabar Paste'));
     await tester.pumpAndSettle();
 

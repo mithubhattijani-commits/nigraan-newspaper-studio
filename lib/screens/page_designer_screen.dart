@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'pdf_export_screen.dart';
 
 import '../models/project.dart';
+import '../services/column_engine.dart' as ce;
 import '../services/designer_tools_service.dart' as dt;
 import '../services/khabar_paste_service.dart';
 import '../services/layout_tools.dart';
@@ -94,11 +95,43 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   bool _hideChromeForExport = false;
   bool _exportingImage = false;
 
-  /// Photo-editor layout: big preview on top, main tools row at the
-  /// bottom; tapping a tool shows its options in the strip above the
-  /// tools row. 'add' | 'font' | 'photo' | 'shape' | 'layout' |
-  /// 'page' | 'edit'. Har tool ki strip mein sirf usi ke options.
+  /// Bottom drill-in navigation — sirf EK line:
+  /// level 0 = main tools, level 1 = us tool ke sub-tools,
+  /// level 2 = sub-tool ke features. Tick/Cross/Android back =
+  /// ek step wapas. 'add' | 'font' | 'photo' | 'shape' |
+  /// 'layout' | 'page' | 'edit'.
   String _activeTool = 'add';
+  String? _activeSubTool;
+  int _toolLevel = 0;
+
+  void _openTool(String id) {
+    _activeTool = id;
+    _activeSubTool = null;
+    _toolLevel = 1;
+  }
+
+  void _openSubTool(String id) {
+    _activeSubTool = id;
+    _toolLevel = 2;
+  }
+
+  /// Ek step wapas (Tick, Cross aur Android back teeno yehi).
+  void _toolBack() {
+    if (_toolLevel == 2) {
+      _toolLevel = 1;
+      _activeSubTool = null;
+    } else if (_toolLevel == 1) {
+      _toolLevel = 0;
+      _activeSubTool = null;
+    }
+  }
+
+  /// Element tap/add par usi ki tool ke sub-tools khul jayein.
+  /// Photo par _activeTool 'photo' rehta hai, crop mode mehfooz.
+  void _showToolForElement(PageElement e) {
+    final tool = _toolForElement(e);
+    if (tool != null) _openTool(tool);
+  }
 
   /// In-box photo crop gesture state (drag = pan, two fingers = zoom).
   final Map<int, Offset> _cropPointers = {};
@@ -195,7 +228,10 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   }
 
   /// Masthead block at the top-right, like a traditional Urdu daily.
-  PageElement _makeMasthead(NewspaperPage page) {
+  PageElement _makeMasthead(
+    NewspaperPage page, {
+    int columns = ce.defaultColumnCount,
+  }) {
     final contentW = page.width - _margin * 2;
     final mastW = contentW * 0.36;
     return PageElement(
@@ -211,14 +247,21 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       alignment: 'center',
       colorValue: 0xFFFFFFFF,
       backgroundColorValue: 0xFF14532D,
-      extra: {'columns': 6, 'banner': 'عوام کی آواز'},
+      extra: {'columns': columns, 'banner': 'عوام کی آواز'},
     );
   }
 
   void _ensureMasthead(NewspaperPage page, {bool seedIfEmpty = false}) {
     final hasMasthead = page.elements.any((e) => e.type == 'masthead');
     if (!hasMasthead) {
-      page.elements.insert(0, _makeMasthead(page));
+      // Nayi masthead default 8 columns; sirf seed starter page par
+      // 6, kyunke seed layout 6-grid par bana hai (use nahi toda).
+      // Purani saved masthead/columns kabhi nahi badalte.
+      final seeding = seedIfEmpty && page.elements.isEmpty;
+      page.elements.insert(
+        0,
+        _makeMasthead(page, columns: seeding ? 6 : ce.defaultColumnCount),
+      );
     }
     if (seedIfEmpty && page.elements.length <= 1) {
       // Dense Urdu-daily starter layout: index stories beside the
@@ -624,6 +667,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       preset.widthFor(landscape: _isLandscape),
       preset.heightFor(landscape: _isLandscape),
     );
+    // Broadsheet size = 8 columns (preset chip jaisa hi).
+    if (preset.id == 'broadsheet') _setColumns(ce.defaultColumnCount);
   }
 
   void _setOrientation({required bool landscape}) {
@@ -816,9 +861,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _pushUndo();
       page.elements.add(element);
       _selectedId = element.id;
-      if (element.type == 'text' || element.type == 'banner') {
-        _activeTool = 'font';
-      }
+      _showToolForElement(element);
       _project.touch();
     });
   }
@@ -895,7 +938,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           _selectedId = element.id;
         }
         // Photo aate hi crop options khul jayein (pan/zoom/box size).
-        _activeTool = 'photo';
+        _openTool('photo');
         _project.touch();
       });
     } catch (e) {
@@ -987,7 +1030,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _pushUndo();
       _page.elements.add(element);
       _selectedId = element.id;
-      _activeTool = 'shape';
+      _openTool('shape');
       _project.touch();
     });
   }
@@ -1259,7 +1302,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                         onTap: () {
                           setState(() {
                             _selectedId = issue.elementId;
-                            _activeTool = 'layout';
+                            _openTool('layout');
                           });
                           Navigator.pop(context);
                         },
@@ -1596,7 +1639,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final c in supportedColumnCounts)
+                    for (final c in ce.columnCountsFrontFirst)
                       ChoiceChip(
                         label: Text('$c columns'),
                         selected: c == current,
@@ -1899,6 +1942,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _pushUndo();
       page.elements.add(element);
       _selectedId = element.id;
+      _showToolForElement(element);
       _project.touch();
     });
   }
@@ -2513,57 +2557,114 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final selected = _selected;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Page Designer'),
-        actions: [
-          IconButton(
-            tooltip: 'Template save karein',
-            onPressed: () => showSaveTemplateDialog(context, _page),
-            icon: const Icon(Icons.bookmark_add_outlined),
-          ),
-          IconButton(
-            tooltip: 'PDF one-tap',
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => PdfExportScreen(project: _project),
+    // Android back drill-in mein ek step wapas le jata hai;
+    // main tools (level 0) par normal pop.
+    return PopScope(
+      canPop: _toolLevel == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) setState(_toolBack);
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Page Designer'),
+          actions: [
+            IconButton(
+              tooltip: 'Template save karein',
+              onPressed: () => showSaveTemplateDialog(context, _page),
+              icon: const Icon(Icons.bookmark_add_outlined),
+            ),
+            IconButton(
+              tooltip: 'PDF one-tap',
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PdfExportScreen(project: _project),
+                ),
+              ),
+              icon: const Icon(Icons.picture_as_pdf_outlined),
+            ),
+            IconButton(
+              tooltip: 'Undo',
+              onPressed: _undoStack.isEmpty ? null : _undo,
+              icon: const Icon(Icons.undo),
+            ),
+            // Delete hamesha nazar aaye jab koi cheez select/add ho
+            // (textbox/shape/photo/table/line sab); locked par
+            // disabled. Undo se wapas aa jati hai.
+            if (selected != null)
+              IconButton(
+                tooltip: 'Delete',
+                onPressed: _isLocked(selected) ? null : _deleteSelected,
+                icon: const Icon(Icons.delete_outline),
+              ),
+            IconButton(
+              tooltip: 'Redo',
+              onPressed: _redoStack.isEmpty ? null : _redo,
+              icon: const Icon(Icons.redo),
+            ),
+          ],
+        ),
+        // Bara preview upar, neeche sirf EK drill-in line:
+        // main tools -> sub-tools -> features, usi line mein.
+        body: Column(
+          children: [
+            Expanded(
+              child: Container(
+                color: scheme.surfaceContainerHighest,
+                child: _buildCanvasArea(context),
               ),
             ),
-            icon: const Icon(Icons.picture_as_pdf_outlined),
-          ),
-          IconButton(
-            tooltip: 'Undo',
-            onPressed: _undoStack.isEmpty ? null : _undo,
-            icon: const Icon(Icons.undo),
-          ),
-          IconButton(
-            tooltip: 'Redo',
-            onPressed: _redoStack.isEmpty ? null : _redo,
-            icon: const Icon(Icons.redo),
-          ),
-        ],
-      ),
-      // Photo-editor layout: bara preview upar, neeche options strip,
-      // sab se neeche main tools ki line. Tool par tap karne se usi
-      // tool ke options strip mein line mein show hote hain.
-      body: Column(
-        children: [
-          Expanded(
-            child: Container(
-              color: scheme.surfaceContainerHighest,
-              child: _buildCanvasArea(context),
-            ),
-          ),
-          _buildOptionsStrip(context, selected),
-          _buildMainToolsRow(context),
-        ],
+            _buildBottomLine(context, selected),
+          ],
+        ),
       ),
     );
   }
 
-  /// Neeche wali main tools line (photo editor jaisi). Har tool par
-  /// tap karne se uske options upar wali strip mein aa jate hain.
+  /// Neeche sirf EK line (drill-in): level 0 main tools, tool tap
+  /// par usi line mein sub-tools, sub-tool tap par usi line mein
+  /// features. Koi scrolling panel nahi — line ke andar sirf
+  /// horizontal swipe hai taake saare options ek line mein rahen.
+  /// Tick aur Cross dono ek step wapas le jate hain.
+  Widget _buildBottomLine(BuildContext context, PageElement? selected) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      elevation: 2,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 64,
+          child: _toolLevel == 0
+              ? _buildMainToolsRow(context)
+              : Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Tick — ek step wapas',
+                      onPressed: () => setState(_toolBack),
+                      icon: const Icon(Icons.check),
+                    ),
+                    IconButton(
+                      tooltip: 'Cross — ek step wapas',
+                      onPressed: () => setState(_toolBack),
+                      icon: const Icon(Icons.close),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: Row(
+                          children: _buildLineItems(context, selected),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildMainToolsRow(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     const tools = <(String, IconData, String)>[
@@ -2575,137 +2676,441 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ('page', Icons.description_outlined, 'Page'),
       ('edit', Icons.edit_outlined, 'Edit'),
     ];
-    return Material(
-      color: scheme.surfaceContainerLow,
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            for (final (id, icon, label) in tools)
-              Expanded(
-                child: InkWell(
-                  onTap: () => setState(() => _activeTool = id),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 7),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          icon,
-                          size: 23,
-                          color: _activeTool == id
-                              ? scheme.primary
-                              : scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: _activeTool == id
-                                ? FontWeight.w800
-                                : FontWeight.w500,
-                            color: _activeTool == id
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        Container(
-                          height: 3,
-                          width: 26,
-                          decoration: BoxDecoration(
-                            color: _activeTool == id
-                                ? scheme.primary
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ],
+    return Row(
+      children: [
+        for (final (id, icon, label) in tools)
+          Expanded(
+            child: InkWell(
+              onTap: () => setState(() => _openTool(id)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 7),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 23,
+                      color: _activeTool == id
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: _activeTool == id
+                            ? FontWeight.w800
+                            : FontWeight.w500,
+                        color: _activeTool == id
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Container(
+                      height: 3,
+                      width: 26,
+                      decoration: BoxDecoration(
+                        color: _activeTool == id
+                            ? scheme.primary
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-          ],
-        ),
-      ),
+            ),
+          ),
+      ],
     );
   }
 
-  /// Selected tool ke options — fixed height strip taake tool badalne
-  /// par preview jump na kare; zyada options hon to strip ke andar
-  /// scroll ho jata hai.
-  Widget _buildOptionsStrip(BuildContext context, PageElement? selected) {
-    final scheme = Theme.of(context).colorScheme;
-    Widget hint(String text) => Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Text(
-          text,
-          textAlign: TextAlign.center,
-          style: TextStyle(color: scheme.onSurfaceVariant),
-        ),
+  /// Sub-tool chip: tap par features usi line mein aa jate hain.
+  Widget _subToolChip(String id, String label, IconData icon) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: ActionChip(
+      avatar: Icon(icon, size: 18),
+      label: Text(label),
+      onPressed: () => setState(() => _openSubTool(id)),
+    ),
+  );
+
+  Widget _hintItem(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 8),
+    child: Text(
+      text,
+      style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+    ),
+  );
+
+  List<Widget> _buildLineItems(BuildContext context, PageElement? selected) =>
+      switch (_activeTool) {
+        'font' => _fontItems(context, selected),
+        'photo' => _photoItems(context, selected),
+        'shape' => _shapeItems(context, selected),
+        'layout' => _layoutItems(context, selected),
+        'page' => _pageItems(context),
+        'edit' => _editItems(selected),
+        _ => _addItems(),
+      };
+
+  /// Add sub-tools: tap par cheez lag jati hai aur usi ki tool ke
+  /// sub-tools khul jate hain (auto-switch).
+  List<Widget> _addItems() => [
+    FilledButton.icon(
+      onPressed: _pasteNews,
+      icon: const Icon(Icons.content_paste_go_outlined),
+      label: const Text('Khabar Paste'),
+    ),
+    const SizedBox(width: 8),
+    FilledButton.tonalIcon(
+      onPressed: () => _addElement('text'),
+      icon: const Icon(Icons.text_fields),
+      label: const Text('Text'),
+    ),
+    const SizedBox(width: 8),
+    FilledButton.tonalIcon(
+      onPressed: () => _pickPhoto(),
+      icon: const Icon(Icons.image_outlined),
+      label: const Text('Image'),
+    ),
+    const SizedBox(width: 8),
+    FilledButton.tonalIcon(
+      onPressed: () => _addElement('line'),
+      icon: const Icon(Icons.horizontal_rule),
+      label: const Text('Line'),
+    ),
+    const SizedBox(width: 8),
+    FilledButton.tonalIcon(
+      onPressed: _hierarchySheet,
+      icon: const Icon(Icons.format_size),
+      label: const Text('Darja/Lead'),
+    ),
+    const SizedBox(width: 8),
+    FilledButton.tonalIcon(
+      onPressed: _addTable,
+      icon: const Icon(Icons.table_chart_outlined),
+      label: const Text('Table'),
+    ),
+    const SizedBox(width: 8),
+    FilledButton.tonalIcon(
+      onPressed: () => _addElement('banner'),
+      icon: const Icon(Icons.campaign_outlined),
+      label: const Text('Banner'),
+    ),
+  ];
+
+  /// Edit line: page nav + edit/style/duplicate/lock/delete —
+  /// saare purane options, ek hi line mein.
+  List<Widget> _editItems(PageElement? selected) {
+    final locked = selected != null && _isLocked(selected);
+    return [
+      IconButton(
+        tooltip: 'Previous page',
+        onPressed: _pageIndex > 0 ? () => _goToPage(_pageIndex - 1) : null,
+        icon: const Icon(Icons.chevron_left),
       ),
-    );
-    final Widget content = switch (_activeTool) {
-      'font' =>
-        (selected == null ||
-                !const {
-                  'text',
-                  'headline',
-                  'banner',
-                  'masthead',
-                  'table',
-                  'shape',
-                }.contains(selected.type) ||
-                _isLocked(selected))
-            ? hint('Pehle page par koi text / headline box select karein')
-            : _buildFontPanel(context, selected),
-      'photo' => _buildPhotoPanel(context, selected),
-      'shape' => _buildShapePanel(context, selected),
-      'layout' => _buildToolsBar(context, selected),
-      'page' => _buildSetupBar(context),
-      'edit' => _buildBottomBar(context, selected),
-      _ => _buildAddBar(context),
-    };
-    return Material(
-      color: scheme.surface,
-      elevation: 2,
-      child: SizedBox(
-        height: 118,
-        width: double.infinity,
-        child: SingleChildScrollView(
-          child: Align(alignment: Alignment.topCenter, child: content),
-        ),
+      Text('Page ${_pageIndex + 1} of ${_project.pages.length}'),
+      IconButton(
+        tooltip: 'Next page',
+        onPressed: _pageIndex < _project.pages.length - 1
+            ? () => _goToPage(_pageIndex + 1)
+            : null,
+        icon: const Icon(Icons.chevron_right),
       ),
-    );
+      const SizedBox(width: 16),
+      IconButton(
+        tooltip: 'Edit text',
+        onPressed: selected == null || selected.type == 'line' || locked
+            ? null
+            : _editSelectedText,
+        icon: const Icon(Icons.edit_outlined),
+      ),
+      IconButton(
+        tooltip: 'Style preset',
+        onPressed:
+            selected == null ||
+                selected.type == 'line' ||
+                selected.type == 'image' ||
+                locked
+            ? null
+            : _applyStylePreset,
+        icon: const Icon(Icons.palette_outlined),
+      ),
+      IconButton(
+        tooltip: 'Duplicate',
+        onPressed: selected == null ? null : _duplicateSelected,
+        icon: const Icon(Icons.copy_outlined),
+      ),
+      IconButton(
+        tooltip: locked ? 'Unlock' : 'Lock',
+        onPressed: selected == null ? null : _toggleLock,
+        icon: Icon(locked ? Icons.lock : Icons.lock_open_outlined),
+      ),
+      IconButton(
+        tooltip: 'Delete',
+        onPressed: selected == null || locked ? null : _deleteSelected,
+        icon: const Icon(Icons.delete_outline),
+      ),
+    ];
   }
 
-  /// Photo tool ke options: box ka size (bara/chhota), andar ki photo
-  /// ka zoom aur pan (konsa hissa nazar aaye), reset, photo badlein,
-  /// shape. Photo ko box ke andar pakar kar drag karne se bhi pan
-  /// hota hai, do ungliyon se pinch zoom.
-  Widget _buildPhotoPanel(BuildContext context, PageElement? selected) {
-    if (selected == null || selected.type != 'image') {
-      return Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('Pehle page par photo box select karein'),
-            const SizedBox(height: 8),
-            FilledButton.icon(
-              onPressed: () => _pickPhoto(),
-              icon: const Icon(Icons.add_photo_alternate_outlined),
-              label: const Text('Photo lagayein'),
+  /// Page sub-tools + features. Broadsheet • 8 col sab se pehle,
+  /// columns mein 8 chip sab se samne, baqi counts bhi maujood.
+  List<Widget> _pageItems(BuildContext context) {
+    if (_toolLevel == 1) {
+      return [
+        _subToolChip('size', 'Size', Icons.aspect_ratio_outlined),
+        _subToolChip('preset', 'Preset', Icons.auto_awesome_outlined),
+        _subToolChip('columns', 'Columns', Icons.view_column_outlined),
+        _subToolChip('columnText', 'Column text', Icons.format_size),
+        _subToolChip('zoom', 'Zoom', Icons.zoom_in),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.auto_stories_outlined, size: 18),
+            label: const Text('Master page'),
+            onPressed: _applyMasterPage,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.fact_check_outlined, size: 18),
+            label: const Text('Preflight check'),
+            onPressed: _showPreflight,
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.image_outlined, size: 18),
+            label: const Text('PNG export'),
+            onPressed: _exportingImage
+                ? null
+                : () => _exportPageImage(wf.ExportImageFormat.png),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.photo_outlined, size: 18),
+            label: const Text('JPG export'),
+            onPressed: _exportingImage
+                ? null
+                : () => _exportPageImage(wf.ExportImageFormat.jpg),
+          ),
+        ),
+      ];
+    }
+    PageSizePreset defOf(String id) => PageSizes.byId(id)!;
+    return switch (_activeSubTool) {
+      'preset' => [
+        const Text('Preset:'),
+        const SizedBox(width: 8),
+        for (final (label, id, cols) in const [
+          ('Broadsheet • 8 col', 'broadsheet', 8),
+          ('Berliner • 6 col', 'berliner', 6),
+          ('Tabloid • 5 col', 'tabloid', 5),
+          ('A3 • 6 col', 'a3', 6),
+          ('A3 • 4 col', 'a3', 4),
+          ('A4 • 4 col', 'a4', 4),
+          ('A4 • 3 col', 'a4', 3),
+        ]) ...[
+          ActionChip(
+            label: Text(label),
+            onPressed: () => _applyPagePreset(defOf(id), cols),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ],
+      'columns' => [
+        const Text('Columns'),
+        const SizedBox(width: 8),
+        for (final c in ce.columnCountsFrontFirst) ...[
+          ChoiceChip(
+            label: Text('$c'),
+            selected: _columns == c,
+            onSelected: (_) => _setColumns(c),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ],
+      'columnText' => [
+        const Icon(Icons.format_size, size: 18),
+        const SizedBox(width: 6),
+        const Text('Column text'),
+        IconButton(
+          tooltip: 'Column text chhota',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.remove_circle_outline),
+          onPressed: _bodyTextElements.isEmpty
+              ? null
+              : () => _setColumnTextSize(_columnTextSize - 0.5),
+        ),
+        SizedBox(
+          width: 180,
+          child: Slider(
+            value: _columnTextSize,
+            min: 6,
+            max: 18,
+            divisions: 24,
+            label: _columnTextSize.toStringAsFixed(1),
+            onChangeStart: _bodyTextElements.isEmpty
+                ? null
+                : (_) {
+                    if (!_columnSizeSnapshotTaken) {
+                      _pushUndo();
+                      _columnSizeSnapshotTaken = true;
+                    }
+                  },
+            onChanged: _bodyTextElements.isEmpty
+                ? null
+                : (v) => _setColumnTextSize(v, snapshot: false),
+            onChangeEnd: (_) => _columnSizeSnapshotTaken = false,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Column text bara',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.add_circle_outline),
+          onPressed: _bodyTextElements.isEmpty
+              ? null
+              : () => _setColumnTextSize(_columnTextSize + 0.5),
+        ),
+        SizedBox(
+          width: 38,
+          child: Text(
+            _columnTextSize.toStringAsFixed(1),
+            textAlign: TextAlign.end,
+          ),
+        ),
+      ],
+      'zoom' => [
+        const Icon(Icons.zoom_in, size: 20),
+        SizedBox(
+          width: 200,
+          child: Slider(
+            value: _zoom,
+            min: 0.5,
+            max: 2.0,
+            divisions: 30,
+            label: '${(_zoom * 100).round()}%',
+            onChanged: (v) => setState(() => _zoom = v),
+          ),
+        ),
+        Text('${(_zoom * 100).round()}%'),
+      ],
+      // 'size' (default): newspaper sizes + A3/A4 + custom mm +
+      // orientation + current size label.
+      _ => [
+        const Text('Page size:'),
+        const SizedBox(width: 8),
+        for (final def in PageSizes.presets) ...[
+          ChoiceChip(
+            label: Text(
+              '${def.label} ${PageSizes.formatMm(def.widthMm)}×'
+              '${PageSizes.formatMm(def.heightMm)}',
+            ),
+            selected: _pageSizeId == def.id,
+            onSelected: (_) => _setPagePreset(def),
+          ),
+          const SizedBox(width: 6),
+        ],
+        ChoiceChip(
+          label: const Text('Custom mm…'),
+          selected: _pageSizeId == 'custom',
+          onSelected: (_) => _customPageSizeDialog(),
+        ),
+        const SizedBox(width: 12),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(
+              value: false,
+              icon: Icon(Icons.stay_current_portrait),
+              label: Text('Portrait'),
+            ),
+            ButtonSegment(
+              value: true,
+              icon: Icon(Icons.stay_current_landscape),
+              label: Text('Landscape'),
             ),
           ],
+          selected: {_isLandscape},
+          onSelectionChanged: (sel) => _setOrientation(landscape: sel.first),
         ),
-      );
+        const SizedBox(width: 12),
+        Text(_pageSizeLabel, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    };
+  }
+
+  /// Photo sub-tools/features: box size, andar ki photo ka zoom
+  /// aur pan, reset, photo badlein, shape. Photo ko box ke andar
+  /// pakar kar drag karne se bhi pan hota hai, pinch zoom
+  /// (crop mode _activeTool 'photo' par chalta rehta hai).
+  List<Widget> _photoItems(BuildContext context, PageElement? selected) {
+    if (selected == null || selected.type != 'image') {
+      return [
+        _hintItem(context, 'Pehle page par photo box select karein'),
+        const SizedBox(width: 8),
+        FilledButton.icon(
+          onPressed: () => _pickPhoto(),
+          icon: const Icon(Icons.add_photo_alternate_outlined),
+          label: const Text('Photo lagayein'),
+        ),
+      ];
     }
     final e = selected;
     final locked = _isLocked(e);
     final hasPhoto = e.imagePath?.isNotEmpty ?? false;
+    if (_toolLevel == 1) {
+      return [
+        const Icon(Icons.crop, size: 18),
+        const SizedBox(width: 6),
+        Text(
+          hasPhoto
+              ? 'Photo ko pakar kar hilayein, pinch se zoom'
+              : 'Is box mein photo nahi hai',
+        ),
+        const SizedBox(width: 10),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.photo_library_outlined, size: 18),
+            label: const Text('Photo badlein'),
+            onPressed: locked ? null : () => _pickPhoto(replace: true),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.restart_alt, size: 18),
+            label: const Text('Reset'),
+            onPressed: locked || !hasPhoto
+                ? null
+                : () => setState(() {
+                    _pushUndo();
+                    e.resetImageCrop();
+                    _project.touch();
+                  }),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: ActionChip(
+            avatar: const Icon(Icons.circle_outlined, size: 18),
+            label: const Text('Shape'),
+            onPressed: locked ? null : _cycleShape,
+          ),
+        ),
+        _subToolChip('boxSize', 'Box size', Icons.aspect_ratio_outlined),
+        _subToolChip('zoom', 'Photo zoom', Icons.zoom_in),
+        _subToolChip('pan', 'Pan', Icons.pan_tool_outlined),
+      ];
+    }
     void mutate(void Function() change, {bool snapshot = true}) {
       setState(() {
         if (snapshot) _pushUndo();
@@ -2714,7 +3119,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       });
     }
 
-    Widget sliderRow(
+    Widget sliderItem(
       String label,
       double value,
       double min,
@@ -2722,9 +3127,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ValueChanged<double>? onChanged, {
       String? valueText,
     }) => Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(width: 86, child: Text(label)),
-        Expanded(
+        SizedBox(
+          width: 160,
           child: Slider(
             value: value.clamp(min, max),
             min: min,
@@ -2752,719 +3159,109 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         ),
       ],
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                const Icon(Icons.crop, size: 18),
-                const SizedBox(width: 6),
-                Text(
-                  hasPhoto
-                      ? 'Photo ko pakar kar hilayein, pinch se zoom'
-                      : 'Is box mein photo nahi hai',
-                ),
-                const SizedBox(width: 10),
-                ActionChip(
-                  avatar: const Icon(Icons.photo_library_outlined, size: 18),
-                  label: const Text('Photo badlein'),
-                  onPressed: locked ? null : () => _pickPhoto(replace: true),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.restart_alt, size: 18),
-                  label: const Text('Reset'),
-                  onPressed: locked || !hasPhoto
-                      ? null
-                      : () => mutate(e.resetImageCrop),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.circle_outlined, size: 18),
-                  label: const Text('Shape'),
-                  onPressed: locked ? null : _cycleShape,
-                ),
-              ],
-            ),
-          ),
-          sliderRow(
-            'Box width',
-            e.width,
-            40,
-            math.max(41, _page.width - _margin * 2),
-            locked
-                ? null
-                : (v) {
-                    e.width = v;
-                    _snapAndClamp(e);
-                  },
-          ),
-          sliderRow(
-            'Box height',
-            e.height,
-            24,
-            math.max(25, _page.height - _margin * 2),
-            locked
-                ? null
-                : (v) {
-                    e.height = v;
-                    _snapAndClamp(e);
-                  },
-          ),
-          sliderRow(
-            'Photo zoom',
-            e.imageZoom,
-            1,
-            4,
-            locked || !hasPhoto ? null : (v) => e.imageZoom = v,
-            valueText: '${e.imageZoom.toStringAsFixed(1)}x',
-          ),
-          sliderRow(
-            'Left / Right',
-            e.imageOffsetX,
-            -1,
-            1,
-            locked || !hasPhoto ? null : (v) => e.imageOffsetX = v,
-            valueText: '${(e.imageOffsetX * 100).round()}%',
-          ),
-          sliderRow(
-            'Upar / Neeche',
-            e.imageOffsetY,
-            -1,
-            1,
-            locked || !hasPhoto ? null : (v) => e.imageOffsetY = v,
-            valueText: '${(e.imageOffsetY * 100).round()}%',
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSetupBar(BuildContext context) {
-    PageSizePreset defOf(String id) => PageSizes.byId(id)!;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-      child: Column(
-        children: [
-          // Page size selector: newspaper sizes + A3/A4 + custom mm.
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                const Text('Page size:'),
-                const SizedBox(width: 8),
-                for (final def in PageSizes.presets) ...[
-                  ChoiceChip(
-                    label: Text(
-                      '${def.label} ${PageSizes.formatMm(def.widthMm)}×'
-                      '${PageSizes.formatMm(def.heightMm)}',
-                    ),
-                    selected: _pageSizeId == def.id,
-                    onSelected: (_) => _setPagePreset(def),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-                ChoiceChip(
-                  label: const Text('Custom mm…'),
-                  selected: _pageSizeId == 'custom',
-                  onSelected: (_) => _customPageSizeDialog(),
-                ),
-                const SizedBox(width: 12),
-                SegmentedButton<bool>(
-                  segments: const [
-                    ButtonSegment(
-                      value: false,
-                      icon: Icon(Icons.stay_current_portrait),
-                      label: Text('Portrait'),
-                    ),
-                    ButtonSegment(
-                      value: true,
-                      icon: Icon(Icons.stay_current_landscape),
-                      label: Text('Landscape'),
-                    ),
-                  ],
-                  selected: {_isLandscape},
-                  onSelectionChanged: (sel) =>
-                      _setOrientation(landscape: sel.first),
-                ),
-                const SizedBox(width: 12),
-                Text(
-                  _pageSizeLabel,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                const Text('Preset:'),
-                const SizedBox(width: 8),
-                for (final (label, id, cols) in const [
-                  ('Broadsheet • 6 col', 'broadsheet', 6),
-                  ('Berliner • 6 col', 'berliner', 6),
-                  ('Tabloid • 5 col', 'tabloid', 5),
-                  ('A3 • 6 col', 'a3', 6),
-                  ('A3 • 4 col', 'a3', 4),
-                  ('A4 • 4 col', 'a4', 4),
-                  ('A4 • 3 col', 'a4', 3),
-                ]) ...[
-                  ActionChip(
-                    label: Text(label),
-                    onPressed: () => _applyPagePreset(defOf(id), cols),
-                  ),
-                  const SizedBox(width: 6),
-                ],
-              ],
-            ),
-          ),
-          // Dense column/body text size (6-18, 0.5 steps) — saare
-          // body/column text boxon par ek saath lagta hai.
-          Row(
-            children: [
-              const Icon(Icons.format_size, size: 18),
-              const SizedBox(width: 6),
-              const Text('Column text'),
-              IconButton(
-                tooltip: 'Column text chhota',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.remove_circle_outline),
-                onPressed: _bodyTextElements.isEmpty
-                    ? null
-                    : () => _setColumnTextSize(_columnTextSize - 0.5),
-              ),
-              Expanded(
-                child: Slider(
-                  value: _columnTextSize,
-                  min: 6,
-                  max: 18,
-                  divisions: 24,
-                  label: _columnTextSize.toStringAsFixed(1),
-                  onChangeStart: _bodyTextElements.isEmpty
-                      ? null
-                      : (_) {
-                          if (!_columnSizeSnapshotTaken) {
-                            _pushUndo();
-                            _columnSizeSnapshotTaken = true;
-                          }
-                        },
-                  onChanged: _bodyTextElements.isEmpty
-                      ? null
-                      : (v) => _setColumnTextSize(v, snapshot: false),
-                  onChangeEnd: (_) => _columnSizeSnapshotTaken = false,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Column text bara',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: _bodyTextElements.isEmpty
-                    ? null
-                    : () => _setColumnTextSize(_columnTextSize + 0.5),
-              ),
-              SizedBox(
-                width: 38,
-                child: Text(
-                  _columnTextSize.toStringAsFixed(1),
-                  textAlign: TextAlign.end,
-                ),
-              ),
-            ],
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                ActionChip(
-                  avatar: const Icon(Icons.auto_stories_outlined, size: 18),
-                  label: const Text('Master page'),
-                  onPressed: _applyMasterPage,
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.fact_check_outlined, size: 18),
-                  label: const Text('Preflight check'),
-                  onPressed: _showPreflight,
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.image_outlined, size: 18),
-                  label: const Text('PNG export'),
-                  onPressed: _exportingImage
-                      ? null
-                      : () => _exportPageImage(wf.ExportImageFormat.png),
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.photo_outlined, size: 18),
-                  label: const Text('JPG export'),
-                  onPressed: _exportingImage
-                      ? null
-                      : () => _exportPageImage(wf.ExportImageFormat.jpg),
-                ),
-              ],
-            ),
-          ),
-          Row(
-            children: [
-              const Text('Columns'),
-              const SizedBox(width: 8),
-              Flexible(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final c in supportedColumnCounts) ...[
-                        ChoiceChip(
-                          label: Text('$c'),
-                          selected: _columns == c,
-                          onSelected: (_) => _setColumns(c),
-                        ),
-                        const SizedBox(width: 4),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.zoom_in, size: 20),
-              Expanded(
-                child: Slider(
-                  value: _zoom,
-                  min: 0.5,
-                  max: 2.0,
-                  divisions: 30,
-                  label: '${(_zoom * 100).round()}%',
-                  onChanged: (v) => setState(() => _zoom = v),
-                ),
-              ),
-              Text('${(_zoom * 100).round()}%'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAddBar(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Row(
-        children: [
-          FilledButton.icon(
-            onPressed: _pasteNews,
-            icon: const Icon(Icons.content_paste_go_outlined),
-            label: const Text('Khabar Paste'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonalIcon(
-            onPressed: () => _addElement('text'),
-            icon: const Icon(Icons.text_fields),
-            label: const Text('Text'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonalIcon(
-            onPressed: () => _pickPhoto(),
-            icon: const Icon(Icons.image_outlined),
-            label: const Text('Image'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonalIcon(
-            onPressed: () => _addElement('line'),
-            icon: const Icon(Icons.horizontal_rule),
-            label: const Text('Line'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonalIcon(
-            onPressed: _hierarchySheet,
-            icon: const Icon(Icons.format_size),
-            label: const Text('Darja/Lead'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonalIcon(
-            onPressed: _addTable,
-            icon: const Icon(Icons.table_chart_outlined),
-            label: const Text('Table'),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.tonalIcon(
-            onPressed: () => _addElement('banner'),
-            icon: const Icon(Icons.campaign_outlined),
-            label: const Text('Banner'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildToolsBar(BuildContext context, PageElement? selected) {
-    final locked = selected != null && _isLocked(selected);
-    final multi = _multiElements;
-    final hiddenCount = _page.elements.where(dt.isHidden).length;
-    final selectedHidden = selected != null && dt.isHidden(selected);
-    final canWrap =
-        selected != null &&
-        !locked &&
-        (selected.type == 'image' || selected.type == 'text');
-    final wrapOn = selected != null && wrapPartner(_page, selected) != null;
-    Widget chip(
-      String label,
-      IconData icon,
-      VoidCallback? onPressed, {
-      bool active = false,
-    }) => Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: FilterChip(
-        avatar: Icon(icon, size: 18),
-        label: Text(label),
-        selected: active,
-        onSelected: onPressed == null ? null : (_) => onPressed(),
-      ),
-    );
-    return Column(
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Row(
-            children: [
-              chip(
-                wrapOn ? 'Wrap OFF' : 'Photo Wrap',
-                Icons.wrap_text,
-                canWrap ? _toggleWrap : null,
-                active: wrapOn,
-              ),
-              chip(
-                'Columns/Baqia',
-                Icons.view_column_outlined,
-                selected != null && selected.type == 'text' && !locked
-                    ? _showColumnFormatSheet
-                    : null,
-                active: selected?.extra['linkGroup'] != null,
-              ),
-              chip(
-                'Border',
-                Icons.border_all_outlined,
-                selected != null && selected.type != 'line' && !locked
-                    ? _cycleBorder
-                    : null,
-                active: selected != null && borderPresetOf(selected).width > 0,
-              ),
-              chip(
-                'Inset',
-                Icons.padding_outlined,
-                selected != null &&
-                        selected.type != 'line' &&
-                        selected.type != 'image' &&
-                        !locked
-                    ? _cycleInset
-                    : null,
-              ),
-              chip(
-                'Rotate -15°',
-                Icons.rotate_left,
-                selected != null && !locked ? () => _rotateSelected(-15) : null,
-              ),
-              chip(
-                'Rotate +15°',
-                Icons.rotate_right,
-                selected != null && !locked ? () => _rotateSelected(15) : null,
-              ),
-              if (selected != null && selected.rotation != 0)
-                chip(
-                  'Seedha karo',
-                  Icons.straighten,
-                  locked ? null : () => _rotateSelected(-selected.rotation),
-                ),
-            ],
-          ),
+    return switch (_activeSubTool) {
+      'zoom' => [
+        sliderItem(
+          'Photo zoom',
+          e.imageZoom,
+          1,
+          4,
+          locked || !hasPhoto ? null : (v) => e.imageZoom = v,
+          valueText: '${e.imageZoom.toStringAsFixed(1)}x',
         ),
-        if (wrapOn)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Row(
-              children: [
-                const Text('Photo-text fasla'),
-                Expanded(
-                  child: Slider(
-                    value: wrapOffsetOf(selected),
-                    min: 0,
-                    max: 40,
-                    divisions: 20,
-                    label: '${wrapOffsetOf(selected).round()}',
-                    onChanged: locked ? null : _setWrapOffset,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        // Align (akela = page se, multi = selection se), layers, hide.
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Row(
-            children: [
-              Text(multi.length >= 2 ? 'Align (selection):' : 'Align (page):'),
-              for (final (mode, icon, tip) in const [
-                (dt.AlignMode.left, Icons.align_horizontal_left, 'Left'),
-                (dt.AlignMode.centerH, Icons.align_horizontal_center, 'Centre'),
-                (dt.AlignMode.right, Icons.align_horizontal_right, 'Right'),
-                (dt.AlignMode.top, Icons.align_vertical_top, 'Top'),
-                (dt.AlignMode.middle, Icons.align_vertical_center, 'Middle'),
-                (dt.AlignMode.bottom, Icons.align_vertical_bottom, 'Bottom'),
-              ])
-                IconButton(
-                  tooltip: tip,
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(icon, size: 20),
-                  onPressed:
-                      (multi.length >= 2 || (selected != null && !locked))
-                      ? () => _align(mode)
-                      : null,
-                ),
-              const SizedBox(width: 8),
-              const Text('Layer:'),
-              for (final (op, icon, tip) in const [
-                (dt.LayerOp.bringForward, Icons.keyboard_arrow_up, 'Aage'),
-                (dt.LayerOp.sendBackward, Icons.keyboard_arrow_down, 'Peeche'),
-                (dt.LayerOp.toFront, Icons.vertical_align_top, 'Sab se aage'),
-                (
-                  dt.LayerOp.toBack,
-                  Icons.vertical_align_bottom,
-                  'Sab se peeche',
-                ),
-              ])
-                IconButton(
-                  tooltip: tip,
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(icon, size: 20),
-                  onPressed: selected == null ? null : () => _layerOp(op),
-                ),
-              const SizedBox(width: 8),
-              chip(
-                selectedHidden
-                    ? 'Show'
-                    : (multi.length >= 2 ? 'Hide (${multi.length})' : 'Hide'),
-                selectedHidden ? Icons.visibility : Icons.visibility_off,
-                (selected != null || multi.length >= 2) ? _toggleHidden : null,
-                active: selectedHidden,
-              ),
-              if (hiddenCount > 0)
-                chip(
-                  'Show all ($hiddenCount)',
-                  Icons.visibility_outlined,
-                  _showAllHidden,
-                ),
-            ],
-          ),
-        ),
-        // Multi-select, group/ungroup, distribute.
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Row(
-            children: [
-              chip(
-                'Multi-select',
-                Icons.select_all,
-                () => setState(() {
-                  _multiSelect = !_multiSelect;
-                  if (_multiSelect) {
-                    if (selected != null) _multiIds.add(selected.id);
-                  } else {
-                    _multiIds.clear();
-                  }
-                }),
-                active: _multiSelect,
-              ),
-              if (_multiSelect)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: Text(
-                    '${multi.length} selected — page par tap kar ke chunein',
-                  ),
-                ),
-              chip(
-                'Group',
-                Icons.workspaces_outline,
-                multi.length >= 2 ? _groupSelected : null,
-              ),
-              chip(
-                'Ungroup',
-                Icons.call_split,
-                selected != null &&
-                        (dt.groupIdOf(selected) != null || multi.length >= 2)
-                    ? _ungroupSelected
-                    : null,
-              ),
-              chip(
-                'Distribute ↔',
-                Icons.horizontal_distribute,
-                multi.length >= 3
-                    ? () => _distribute(dt.DistributeAxis.horizontal)
-                    : null,
-              ),
-              chip(
-                'Distribute ↕',
-                Icons.vertical_distribute,
-                multi.length >= 3
-                    ? () => _distribute(dt.DistributeAxis.vertical)
-                    : null,
-              ),
-            ],
-          ),
-        ),
-        // Opacity slider.
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            children: [
-              const Text('Opacity'),
-              Expanded(
-                child: Slider(
-                  value: selected == null ? 1 : dt.opacityOf(selected),
-                  min: 0,
-                  max: 1,
-                  divisions: 20,
-                  onChangeStart: selected == null || locked
-                      ? null
-                      : (_) {
-                          if (!_opacitySnapshotTaken) {
-                            _pushUndo();
-                            _opacitySnapshotTaken = true;
-                          }
-                        },
-                  onChanged: selected == null || locked
-                      ? null
-                      : (v) => setState(() {
-                          dt.setOpacity(selected, v);
-                          _project.touch();
-                        }),
-                  onChangeEnd: (_) => _opacitySnapshotTaken = false,
-                ),
-              ),
-              Text(
-                selected == null
-                    ? '—'
-                    : '${(dt.opacityOf(selected) * 100).round()}%',
-              ),
-            ],
-          ),
-        ),
-        // Gradient presets + copy/paste style.
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-          child: Row(
-            children: [
-              const Text('Gradient:'),
-              const SizedBox(width: 8),
-              chip(
-                'None',
-                Icons.block,
-                selected != null && !locked
-                    ? () => _applyGradientPreset(null)
-                    : null,
-                active: selected != null && dt.gradientOf(selected) == null,
-              ),
-              for (final preset in dt.gradientPresets)
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    avatar: Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(4),
-                        gradient: LinearGradient(
-                          colors: [for (final c in preset.colors) Color(c)],
-                          stops: preset.stops,
-                        ),
-                      ),
-                    ),
-                    label: Text(preset.name),
-                    selected:
-                        selected != null &&
-                        dt.gradientOf(selected)?.name == preset.name,
-                    onSelected: selected == null || locked
-                        ? null
-                        : (_) => _applyGradientPreset(preset),
-                  ),
-                ),
-              chip(
-                'Copy style',
-                Icons.format_paint_outlined,
-                selected == null ? null : _copyStyle,
-              ),
-              chip(
-                'Paste style',
-                Icons.content_paste,
-                selected != null && _copiedStyle != null && !locked
-                    ? _pasteStyle
-                    : null,
-              ),
-            ],
-          ),
-        ),
-        // Exact X/Y/W/H (120 ya 25mm, Enter dabayein).
-        if (selected != null)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            child: Row(
-              children: [
-                for (final (label, field, value) in [
-                  ('X', 'x', selected.x),
-                  ('Y', 'y', selected.y),
-                  ('W', 'w', selected.width),
-                  ('H', 'h', selected.height),
-                ]) ...[
-                  SizedBox(
-                    width: 92,
-                    child: TextFormField(
-                      key: ValueKey(
-                        'num-${selected.id}-$field-'
-                        '${value.toStringAsFixed(1)}',
-                      ),
-                      initialValue: value == value.roundToDouble()
-                          ? '${value.round()}'
-                          : value.toStringAsFixed(1),
-                      enabled: !locked,
-                      decoration: InputDecoration(
-                        labelText: label,
-                        isDense: true,
-                        border: const OutlineInputBorder(),
-                      ),
-                      textInputAction: TextInputAction.done,
-                      onFieldSubmitted: (v) => _applyNumeric(field, v),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                const Text('120 ya 25mm likh kar Enter'),
-              ],
-            ),
-          ),
       ],
-    );
+      'pan' => [
+        sliderItem(
+          'Left / Right',
+          e.imageOffsetX,
+          -1,
+          1,
+          locked || !hasPhoto ? null : (v) => e.imageOffsetX = v,
+          valueText: '${(e.imageOffsetX * 100).round()}%',
+        ),
+        const SizedBox(width: 12),
+        sliderItem(
+          'Upar / Neeche',
+          e.imageOffsetY,
+          -1,
+          1,
+          locked || !hasPhoto ? null : (v) => e.imageOffsetY = v,
+          valueText: '${(e.imageOffsetY * 100).round()}%',
+        ),
+      ],
+      // 'boxSize' (default)
+      _ => [
+        sliderItem(
+          'Box width',
+          e.width,
+          40,
+          math.max(41, _page.width - _margin * 2),
+          locked
+              ? null
+              : (v) {
+                  e.width = v;
+                  _snapAndClamp(e);
+                },
+        ),
+        const SizedBox(width: 12),
+        sliderItem(
+          'Box height',
+          e.height,
+          24,
+          math.max(25, _page.height - _margin * 2),
+          locked
+              ? null
+              : (v) {
+                  e.height = v;
+                  _snapAndClamp(e);
+                },
+        ),
+      ],
+    };
   }
 
-  /// Shape tool ki strip: shapes library + selected shape/line ke
-  /// sirf shape options (fill, outline, shadow, gradient, border,
-  /// opacity, rotate, size). Text options Font strip mein hain.
-  Widget _buildShapePanel(BuildContext context, PageElement? selected) {
+  /// Shape sub-tools/features: shapes library + selected
+  /// shape/line ke options (fill, outline, shadow, gradient,
+  /// border, opacity, rotate, size). Text options Font mein hain.
+  List<Widget> _shapeItems(BuildContext context, PageElement? selected) {
     final e =
         (selected != null &&
             (selected.type == 'shape' || selected.type == 'line') &&
             !_isLocked(selected))
         ? selected
         : null;
+    if (_toolLevel == 1) {
+      return [
+        _subToolChip('shapes', 'Shapes', Icons.category_outlined),
+        if (e == null)
+          _hintItem(context, 'Shape select karein ya Shapes se shape lagayein')
+        else ...[
+          _subToolChip(
+            'fill',
+            e.type == 'line' ? 'Line colour' : 'Fill',
+            Icons.format_color_fill_outlined,
+          ),
+          if (e.type == 'shape')
+            _subToolChip('outline', 'Outline', Icons.border_color_outlined),
+          _subToolChip('size', 'Size', Icons.aspect_ratio_outlined),
+          _subToolChip('gradient', 'Gradient', Icons.gradient_outlined),
+          if (e.type == 'shape') ...[
+            _subToolChip('border', 'Border', Icons.border_all_outlined),
+            _subToolChip('shadow', 'Shadow', Icons.blur_on_outlined),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ActionChip(
+                avatar: const Icon(Icons.text_fields, size: 18),
+                label: const Text('Text style'),
+                onPressed: () => setState(() => _openTool('font')),
+              ),
+            ),
+          ],
+          _subToolChip('rotate', 'Rotate', Icons.rotate_right),
+          _subToolChip('opacity', 'Opacity', Icons.opacity_outlined),
+        ],
+      ];
+    }
     void mutate(void Function() change, {bool snapshot = true}) {
       setState(() {
         if (snapshot) _pushUndo();
@@ -3503,12 +3300,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         ),
       ),
     );
-    Widget hRow(List<Widget> children) => SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-      child: Row(children: children),
-    );
-    Widget sliderRow(
+    Widget sliderItem(
       String label,
       double value,
       double min,
@@ -3541,189 +3333,506 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ],
     );
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        hRow([
-          const Text('Shapes:'),
-          const SizedBox(width: 8),
-          for (final def in dt.shapesLibrary) ...[
-            ActionChip(
-              avatar: Icon(switch (def.kind) {
-                dt.ShapeKind.rectangle => Icons.crop_square,
-                dt.ShapeKind.circle => Icons.circle_outlined,
-                dt.ShapeKind.star => Icons.star_outline,
-                dt.ShapeKind.arrow => Icons.arrow_forward,
-                dt.ShapeKind.ribbon => Icons.flag_outlined,
-                dt.ShapeKind.line => Icons.horizontal_rule,
-              }, size: 18),
-              label: Text(def.label),
-              onPressed: () => _addShape(def),
-            ),
-            const SizedBox(width: 6),
-          ],
-        ]),
-        if (e == null)
-          const Padding(
-            padding: EdgeInsets.all(8),
-            child: Text('Shape select karein ya oopar se shape lagayein'),
-          )
-        else ...[
-          hRow([
-            Text(e.type == 'line' ? 'Line colour:' : 'Fill:'),
-            const SizedBox(width: 6),
-            for (final c in colours)
-              swatch(
+    if (_activeSubTool == 'shapes' || e == null) {
+      return [
+        const Text('Shapes:'),
+        const SizedBox(width: 8),
+        for (final def in dt.shapesLibrary) ...[
+          ActionChip(
+            avatar: Icon(switch (def.kind) {
+              dt.ShapeKind.rectangle => Icons.crop_square,
+              dt.ShapeKind.circle => Icons.circle_outlined,
+              dt.ShapeKind.star => Icons.star_outline,
+              dt.ShapeKind.arrow => Icons.arrow_forward,
+              dt.ShapeKind.ribbon => Icons.flag_outlined,
+              dt.ShapeKind.line => Icons.horizontal_rule,
+            }, size: 18),
+            label: Text(def.label),
+            onPressed: () => _addShape(def),
+          ),
+          const SizedBox(width: 6),
+        ],
+      ];
+    }
+    return switch (_activeSubTool) {
+      'fill' => [
+        Text(e.type == 'line' ? 'Line colour:' : 'Fill:'),
+        const SizedBox(width: 6),
+        for (final c in colours)
+          swatch(
+            c,
+            (e.type == 'line'
+                    ? e.colorValue
+                    : (e.backgroundColorValue ?? 0xFF14532D)) ==
                 c,
-                (e.type == 'line'
-                        ? e.colorValue
-                        : (e.backgroundColorValue ?? 0xFF14532D)) ==
-                    c,
-                () => mutate(() {
-                  if (e.type == 'line') {
-                    e.colorValue = c;
-                  } else {
-                    e.backgroundColorValue = c;
-                    e.extra.remove('gradient');
-                  }
-                }),
-              ),
-            if (e.type == 'shape') ...[
-              const SizedBox(width: 10),
-              const Text('Outline:'),
-              const SizedBox(width: 6),
-              for (final c in colours)
-                swatch(
-                  c,
-                  e.colorValue == c,
-                  () => mutate(() => e.colorValue = c),
-                ),
-            ],
-          ]),
-          hRow([
-            if (e.type == 'shape')
-              sliderRow(
-                'Outline width',
-                ((e.extra['strokeWidth'] as num?)?.toDouble() ?? 0).clamp(
-                  0.0,
-                  12.0,
-                ),
-                0,
-                12,
-                (v) => e.extra['strokeWidth'] = v,
-              )
-            else
-              sliderRow(
-                'Thickness',
-                e.height.clamp(1.0, 40.0),
-                1,
-                40,
-                (v) => e.height = v,
-              ),
-            sliderRow(
-              'Width',
-              e.width,
-              40,
-              math.max(41, _page.width - _margin * 2),
-              (v) {
-                e.width = v;
-                _snapAndClamp(e);
-              },
-            ),
-            sliderRow(
-              'Height',
-              e.height,
-              e.type == 'line' ? 1 : 24,
-              math.max(25, _page.height - _margin * 2),
-              (v) {
-                e.height = v;
-                _snapAndClamp(e);
-              },
-            ),
-          ]),
-          hRow([
-            const Text('Gradient:'),
-            const SizedBox(width: 6),
-            ChoiceChip(
-              label: const Text('None'),
-              selected: dt.gradientOf(e) == null,
-              onSelected: (_) => _applyGradientPreset(null),
-            ),
-            const SizedBox(width: 6),
-            for (final preset in dt.gradientPresets) ...[
-              ChoiceChip(
-                avatar: Container(
-                  width: 18,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(4),
-                    gradient: LinearGradient(
-                      colors: [for (final c in preset.colors) Color(c)],
-                      stops: preset.stops,
-                    ),
-                  ),
-                ),
-                label: Text(preset.name),
-                selected: dt.gradientOf(e)?.name == preset.name,
-                onSelected: (_) => _applyGradientPreset(preset),
-              ),
-              const SizedBox(width: 6),
-            ],
-          ]),
-          hRow([
-            if (e.type == 'shape') ...[
-              ActionChip(
-                avatar: const Icon(Icons.border_all_outlined, size: 18),
-                label: Text('Border: ${borderPresetOf(e).name}'),
-                onPressed: _cycleBorder,
-              ),
-              const SizedBox(width: 6),
-              FilterChip(
-                label: const Text('Shadow'),
-                selected:
-                    ((e.extra['shadowBlur'] as num?)?.toDouble() ?? 0) > 0,
-                onSelected: (on) => mutate(() {
-                  e.extra['shadowBlur'] = on ? 4.0 : 0.0;
-                  e.extra['shadowDx'] = on ? 3.0 : 0.0;
-                  e.extra['shadowDy'] = on ? 3.0 : 0.0;
-                }),
-              ),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: const Icon(Icons.text_fields, size: 18),
-                label: const Text('Text style'),
-                onPressed: () => setState(() => _activeTool = 'font'),
-              ),
-              const SizedBox(width: 6),
-            ],
-            ActionChip(
-              avatar: const Icon(Icons.rotate_left, size: 18),
-              label: const Text('-15°'),
-              onPressed: () => _rotateSelected(-15),
-            ),
-            const SizedBox(width: 6),
-            ActionChip(
-              avatar: const Icon(Icons.rotate_right, size: 18),
-              label: const Text('+15°'),
-              onPressed: () => _rotateSelected(15),
-            ),
-            sliderRow('Opacity', dt.opacityOf(e), 0, 1, (v) {
-              dt.setOpacity(e, v);
+            () => mutate(() {
+              if (e.type == 'line') {
+                e.colorValue = c;
+              } else {
+                e.backgroundColorValue = c;
+                e.extra.remove('gradient');
+              }
             }),
-          ]),
+          ),
+      ],
+      'outline' => [
+        const Text('Outline:'),
+        const SizedBox(width: 6),
+        for (final c in colours)
+          swatch(c, e.colorValue == c, () => mutate(() => e.colorValue = c)),
+      ],
+      'size' => [
+        if (e.type == 'shape')
+          sliderItem(
+            'Outline width',
+            ((e.extra['strokeWidth'] as num?)?.toDouble() ?? 0).clamp(
+              0.0,
+              12.0,
+            ),
+            0,
+            12,
+            (v) => e.extra['strokeWidth'] = v,
+          )
+        else
+          sliderItem(
+            'Thickness',
+            e.height.clamp(1.0, 40.0),
+            1,
+            40,
+            (v) => e.height = v,
+          ),
+        sliderItem(
+          'Width',
+          e.width,
+          40,
+          math.max(41, _page.width - _margin * 2),
+          (v) {
+            e.width = v;
+            _snapAndClamp(e);
+          },
+        ),
+        sliderItem(
+          'Height',
+          e.height,
+          e.type == 'line' ? 1 : 24,
+          math.max(25, _page.height - _margin * 2),
+          (v) {
+            e.height = v;
+            _snapAndClamp(e);
+          },
+        ),
+      ],
+      'gradient' => [
+        const Text('Gradient:'),
+        const SizedBox(width: 6),
+        ChoiceChip(
+          label: const Text('None'),
+          selected: dt.gradientOf(e) == null,
+          onSelected: (_) => _applyGradientPreset(null),
+        ),
+        const SizedBox(width: 6),
+        for (final preset in dt.gradientPresets) ...[
+          ChoiceChip(
+            avatar: Container(
+              width: 18,
+              height: 18,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(4),
+                gradient: LinearGradient(
+                  colors: [for (final c in preset.colors) Color(c)],
+                  stops: preset.stops,
+                ),
+              ),
+            ),
+            label: Text(preset.name),
+            selected: dt.gradientOf(e)?.name == preset.name,
+            onSelected: (_) => _applyGradientPreset(preset),
+          ),
+          const SizedBox(width: 6),
         ],
       ],
-    );
+      'border' => [
+        ActionChip(
+          avatar: const Icon(Icons.border_all_outlined, size: 18),
+          label: Text('Border: ${borderPresetOf(e).name}'),
+          onPressed: _cycleBorder,
+        ),
+      ],
+      'shadow' => [
+        FilterChip(
+          label: const Text('Shadow'),
+          selected: ((e.extra['shadowBlur'] as num?)?.toDouble() ?? 0) > 0,
+          onSelected: (on) => mutate(() {
+            e.extra['shadowBlur'] = on ? 4.0 : 0.0;
+            e.extra['shadowDx'] = on ? 3.0 : 0.0;
+            e.extra['shadowDy'] = on ? 3.0 : 0.0;
+          }),
+        ),
+      ],
+      'rotate' => [
+        ActionChip(
+          avatar: const Icon(Icons.rotate_left, size: 18),
+          label: const Text('-15°'),
+          onPressed: () => _rotateSelected(-15),
+        ),
+        const SizedBox(width: 6),
+        ActionChip(
+          avatar: const Icon(Icons.rotate_right, size: 18),
+          label: const Text('+15°'),
+          onPressed: () => _rotateSelected(15),
+        ),
+      ],
+      // 'opacity' (default)
+      _ => [
+        sliderItem('Opacity', dt.opacityOf(e), 0, 1, (v) {
+          dt.setOpacity(e, v);
+        }),
+      ],
+    };
   }
 
-  /// Selected textbox ke bottom-strip options: font family + style
-  /// presets, size (dense 6 se), bold/italic/underline, text/BG colour,
-  /// highlight (line marker / box bg), outline width+colour, shadow
-  /// on/off+offset+blur+colour, line spacing, alignment, border.
-  /// Sab values element fields/`extra` mein save hoti hain (JSON
-  /// backward-compatible); outline/shadow/border/BG PDF mein bhi
-  /// waisay hi render hote hain.
-  Widget _buildFontPanel(BuildContext context, PageElement? selected) {
+  /// Layout sub-tools/features: wrap, columns/baqia, border,
+  /// inset, rotate, align, layer, hide, multi-select/group,
+  /// opacity, gradient, copy/paste style, exact X/Y/W/H.
+  List<Widget> _layoutItems(BuildContext context, PageElement? selected) {
+    final locked = selected != null && _isLocked(selected);
+    final multi = _multiElements;
+    final hiddenCount = _page.elements.where(dt.isHidden).length;
+    final selectedHidden = selected != null && dt.isHidden(selected);
+    final canWrap =
+        selected != null &&
+        !locked &&
+        (selected.type == 'image' || selected.type == 'text');
+    final wrapOn = selected != null && wrapPartner(_page, selected) != null;
+    Widget chip(
+      String label,
+      IconData icon,
+      VoidCallback? onPressed, {
+      bool active = false,
+    }) => Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: FilterChip(
+        avatar: Icon(icon, size: 18),
+        label: Text(label),
+        selected: active,
+        onSelected: onPressed == null ? null : (_) => onPressed(),
+      ),
+    );
+    if (_toolLevel == 1) {
+      return [
+        _subToolChip('wrap', 'Wrap', Icons.wrap_text),
+        _subToolChip('columns', 'Columns/Baqia', Icons.view_column_outlined),
+        _subToolChip('border', 'Border', Icons.border_all_outlined),
+        _subToolChip('inset', 'Inset', Icons.padding_outlined),
+        _subToolChip('rotate', 'Rotate', Icons.rotate_right),
+        _subToolChip('align', 'Align', Icons.align_horizontal_center),
+        _subToolChip('layer', 'Layer', Icons.layers_outlined),
+        _subToolChip(
+          'hide',
+          selectedHidden ? 'Show' : 'Hide',
+          selectedHidden ? Icons.visibility : Icons.visibility_off,
+        ),
+        _subToolChip('multi', 'Multi-select', Icons.select_all),
+        _subToolChip('opacity', 'Opacity', Icons.opacity_outlined),
+        _subToolChip('gradient', 'Gradient', Icons.gradient_outlined),
+        _subToolChip('style', 'Style', Icons.format_paint_outlined),
+        _subToolChip('position', 'X/Y/W/H', Icons.straighten_outlined),
+      ];
+    }
+    return switch (_activeSubTool) {
+      'wrap' => [
+        chip(
+          wrapOn ? 'Wrap OFF' : 'Photo Wrap',
+          Icons.wrap_text,
+          canWrap ? _toggleWrap : null,
+          active: wrapOn,
+        ),
+        if (wrapOn) ...[
+          const Text('Photo-text fasla'),
+          SizedBox(
+            width: 160,
+            child: Slider(
+              value: wrapOffsetOf(selected),
+              min: 0,
+              max: 40,
+              divisions: 20,
+              label: '${wrapOffsetOf(selected).round()}',
+              onChanged: locked ? null : _setWrapOffset,
+            ),
+          ),
+        ],
+      ],
+      'columns' => [
+        chip(
+          'Columns/Baqia',
+          Icons.view_column_outlined,
+          selected != null && selected.type == 'text' && !locked
+              ? _showColumnFormatSheet
+              : null,
+          active: selected?.extra['linkGroup'] != null,
+        ),
+      ],
+      'border' => [
+        chip(
+          'Border',
+          Icons.border_all_outlined,
+          selected != null && selected.type != 'line' && !locked
+              ? _cycleBorder
+              : null,
+          active: selected != null && borderPresetOf(selected).width > 0,
+        ),
+      ],
+      'inset' => [
+        chip(
+          'Inset',
+          Icons.padding_outlined,
+          selected != null &&
+                  selected.type != 'line' &&
+                  selected.type != 'image' &&
+                  !locked
+              ? _cycleInset
+              : null,
+        ),
+      ],
+      'rotate' => [
+        chip(
+          'Rotate -15°',
+          Icons.rotate_left,
+          selected != null && !locked ? () => _rotateSelected(-15) : null,
+        ),
+        chip(
+          'Rotate +15°',
+          Icons.rotate_right,
+          selected != null && !locked ? () => _rotateSelected(15) : null,
+        ),
+        if (selected != null && selected.rotation != 0)
+          chip(
+            'Seedha karo',
+            Icons.straighten,
+            locked ? null : () => _rotateSelected(-selected.rotation),
+          ),
+      ],
+      'align' => [
+        Text(multi.length >= 2 ? 'Align (selection):' : 'Align (page):'),
+        for (final (mode, icon, tip) in const [
+          (dt.AlignMode.left, Icons.align_horizontal_left, 'Left'),
+          (dt.AlignMode.centerH, Icons.align_horizontal_center, 'Centre'),
+          (dt.AlignMode.right, Icons.align_horizontal_right, 'Right'),
+          (dt.AlignMode.top, Icons.align_vertical_top, 'Top'),
+          (dt.AlignMode.middle, Icons.align_vertical_center, 'Middle'),
+          (dt.AlignMode.bottom, Icons.align_vertical_bottom, 'Bottom'),
+        ])
+          IconButton(
+            tooltip: tip,
+            visualDensity: VisualDensity.compact,
+            icon: Icon(icon, size: 20),
+            onPressed: (multi.length >= 2 || (selected != null && !locked))
+                ? () => _align(mode)
+                : null,
+          ),
+      ],
+      'layer' => [
+        const Text('Layer:'),
+        for (final (op, icon, tip) in const [
+          (dt.LayerOp.bringForward, Icons.keyboard_arrow_up, 'Aage'),
+          (dt.LayerOp.sendBackward, Icons.keyboard_arrow_down, 'Peeche'),
+          (dt.LayerOp.toFront, Icons.vertical_align_top, 'Sab se aage'),
+          (dt.LayerOp.toBack, Icons.vertical_align_bottom, 'Sab se peeche'),
+        ])
+          IconButton(
+            tooltip: tip,
+            visualDensity: VisualDensity.compact,
+            icon: Icon(icon, size: 20),
+            onPressed: selected == null ? null : () => _layerOp(op),
+          ),
+      ],
+      'hide' => [
+        chip(
+          selectedHidden
+              ? 'Show'
+              : (multi.length >= 2 ? 'Hide (${multi.length})' : 'Hide'),
+          selectedHidden ? Icons.visibility : Icons.visibility_off,
+          (selected != null || multi.length >= 2) ? _toggleHidden : null,
+          active: selectedHidden,
+        ),
+        if (hiddenCount > 0)
+          chip(
+            'Show all ($hiddenCount)',
+            Icons.visibility_outlined,
+            _showAllHidden,
+          ),
+      ],
+      'multi' => [
+        chip(
+          'Multi-select',
+          Icons.select_all,
+          () => setState(() {
+            _multiSelect = !_multiSelect;
+            if (_multiSelect) {
+              if (selected != null) _multiIds.add(selected.id);
+            } else {
+              _multiIds.clear();
+            }
+          }),
+          active: _multiSelect,
+        ),
+        if (_multiSelect)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Text(
+              '${multi.length} selected — page par tap kar ke chunein',
+            ),
+          ),
+        chip(
+          'Group',
+          Icons.workspaces_outline,
+          multi.length >= 2 ? _groupSelected : null,
+        ),
+        chip(
+          'Ungroup',
+          Icons.call_split,
+          selected != null &&
+                  (dt.groupIdOf(selected) != null || multi.length >= 2)
+              ? _ungroupSelected
+              : null,
+        ),
+        chip(
+          'Distribute ↔',
+          Icons.horizontal_distribute,
+          multi.length >= 3
+              ? () => _distribute(dt.DistributeAxis.horizontal)
+              : null,
+        ),
+        chip(
+          'Distribute ↕',
+          Icons.vertical_distribute,
+          multi.length >= 3
+              ? () => _distribute(dt.DistributeAxis.vertical)
+              : null,
+        ),
+      ],
+      'opacity' => [
+        const Text('Opacity'),
+        SizedBox(
+          width: 180,
+          child: Slider(
+            value: selected == null ? 1 : dt.opacityOf(selected),
+            min: 0,
+            max: 1,
+            divisions: 20,
+            onChangeStart: selected == null || locked
+                ? null
+                : (_) {
+                    if (!_opacitySnapshotTaken) {
+                      _pushUndo();
+                      _opacitySnapshotTaken = true;
+                    }
+                  },
+            onChanged: selected == null || locked
+                ? null
+                : (v) => setState(() {
+                    dt.setOpacity(selected, v);
+                    _project.touch();
+                  }),
+            onChangeEnd: (_) => _opacitySnapshotTaken = false,
+          ),
+        ),
+        Text(
+          selected == null ? '—' : '${(dt.opacityOf(selected) * 100).round()}%',
+        ),
+      ],
+      'gradient' => [
+        const Text('Gradient:'),
+        const SizedBox(width: 8),
+        chip(
+          'None',
+          Icons.block,
+          selected != null && !locked ? () => _applyGradientPreset(null) : null,
+          active: selected != null && dt.gradientOf(selected) == null,
+        ),
+        for (final preset in dt.gradientPresets)
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilterChip(
+              avatar: Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(4),
+                  gradient: LinearGradient(
+                    colors: [for (final c in preset.colors) Color(c)],
+                    stops: preset.stops,
+                  ),
+                ),
+              ),
+              label: Text(preset.name),
+              selected:
+                  selected != null &&
+                  dt.gradientOf(selected)?.name == preset.name,
+              onSelected: selected == null || locked
+                  ? null
+                  : (_) => _applyGradientPreset(preset),
+            ),
+          ),
+      ],
+      'style' => [
+        chip(
+          'Copy style',
+          Icons.format_paint_outlined,
+          selected == null ? null : _copyStyle,
+        ),
+        chip(
+          'Paste style',
+          Icons.content_paste,
+          selected != null && _copiedStyle != null && !locked
+              ? _pasteStyle
+              : null,
+        ),
+      ],
+      // 'position' (default): exact X/Y/W/H (120 ya 25mm, Enter).
+      _ =>
+        selected == null
+            ? [_hintItem(context, 'Pehle page par koi cheez select karein')]
+            : [
+                for (final (label, field, value) in [
+                  ('X', 'x', selected.x),
+                  ('Y', 'y', selected.y),
+                  ('W', 'w', selected.width),
+                  ('H', 'h', selected.height),
+                ]) ...[
+                  SizedBox(
+                    width: 92,
+                    child: TextFormField(
+                      key: ValueKey(
+                        'num-${selected.id}-$field-'
+                        '${value.toStringAsFixed(1)}',
+                      ),
+                      initialValue: value == value.roundToDouble()
+                          ? '${value.round()}'
+                          : value.toStringAsFixed(1),
+                      enabled: !locked,
+                      decoration: InputDecoration(
+                        labelText: label,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (v) => _applyNumeric(field, v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                const Text('120 ya 25mm likh kar Enter'),
+              ],
+    };
+  }
+
+  /// Font sub-tools/features: style presets + family, size,
+  /// alignment, spacing, text/BG colour, highlight, outline,
+  /// shadow, border. Sab values element fields/`extra` mein save
+  /// hoti hain (JSON backward-compatible); outline/shadow/border/
+  /// BG PDF mein bhi waisay hi render hote hain.
+  List<Widget> _fontItems(BuildContext context, PageElement? selected) {
     const textTypes = {
       'text',
       'headline',
@@ -3735,9 +3844,27 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     if (selected == null ||
         !textTypes.contains(selected.type) ||
         _isLocked(selected)) {
-      return const SizedBox.shrink();
+      return [
+        _hintItem(
+          context,
+          'Pehle page par koi text / headline box select karein',
+        ),
+      ];
     }
     final e = selected;
+    if (_toolLevel == 1) {
+      return [
+        _subToolChip('style', 'Style', Icons.style_outlined),
+        _subToolChip('size', 'Size', Icons.format_size),
+        _subToolChip('align', 'Align', Icons.format_align_center),
+        _subToolChip('spacing', 'Spacing', Icons.format_line_spacing),
+        _subToolChip('colour', 'Colour', Icons.palette_outlined),
+        _subToolChip('highlight', 'Highlight', Icons.highlight_outlined),
+        _subToolChip('outline', 'Outline', Icons.border_color_outlined),
+        _subToolChip('shadow', 'Shadow', Icons.blur_on_outlined),
+        _subToolChip('border', 'Border', Icons.border_all_outlined),
+      ];
+    }
     void mutate(void Function() change, {bool snapshot = true}) {
       setState(() {
         if (snapshot) _pushUndo();
@@ -3818,7 +3945,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ),
     );
 
-    Widget sliderRow(
+    Widget sliderItem(
       String label,
       double value,
       double min,
@@ -3858,385 +3985,295 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ],
     );
 
-    Widget hRow(List<Widget> children) => SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(children: children),
-    );
-
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Style presets + font family + bold/italic/underline.
-            hRow([
-              const Text('Style:'),
-              const SizedBox(width: 6),
-              for (final style in wf.ParagraphStyles.all.where(
-                (s) => s.id != wf.ParagraphStyleId.sidebar,
-              )) ...[
-                ChoiceChip(
-                  label: Text(style.name),
-                  selected: e.extra['paragraphStyle'] == style.id.name,
-                  onSelected: (_) =>
-                      mutate(() => wf.ParagraphStyles.apply(style.id, e)),
-                ),
-                const SizedBox(width: 6),
-              ],
-              DropdownButton<String>(
-                value: allFonts.contains(e.fontFamily)
-                    ? e.fontFamily
-                    : fonts.first,
-                items: [
-                  for (final f in allFonts)
-                    DropdownMenuItem(value: f, child: Text(f)),
-                ],
-                onChanged: (f) {
-                  if (f != null) mutate(() => e.fontFamily = f);
-                },
-              ),
-              const SizedBox(width: 6),
-              FilterChip(
-                label: const Text(
-                  'B',
-                  style: TextStyle(fontWeight: FontWeight.w900),
-                ),
-                selected: e.fontWeight >= 700,
-                onSelected: (on) => mutate(() => e.fontWeight = on ? 800 : 400),
-              ),
-              const SizedBox(width: 6),
-              FilterChip(
-                label: const Text(
-                  'I',
-                  style: TextStyle(fontStyle: FontStyle.italic),
-                ),
-                selected: e.extra['italic'] == true,
-                onSelected: (on) => mutate(() => e.extra['italic'] = on),
-              ),
-              const SizedBox(width: 6),
-              FilterChip(
-                label: const Text(
-                  'U',
-                  style: TextStyle(decoration: TextDecoration.underline),
-                ),
-                selected: e.extra['underline'] == true,
-                onSelected: (on) => mutate(() => e.extra['underline'] = on),
-              ),
-            ]),
-            // Size (6 se dense) + alignment + line spacing.
-            hRow([
-              const Icon(Icons.text_fields, size: 18),
-              const SizedBox(width: 6),
-              Text('Size ${e.fontSize.toStringAsFixed(1)}'),
-              IconButton(
-                tooltip: 'Size chhota',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.remove_circle_outline),
-                onPressed: () => mutate(
-                  () => e.fontSize = (e.fontSize - sizeStep).clamp(6, 160),
-                ),
-              ),
-              SizedBox(
-                width: 150,
-                child: Slider(
-                  value: e.fontSize.clamp(6, _sizeSliderMax(e)),
-                  min: 6,
-                  max: _sizeSliderMax(e),
-                  divisions: ((_sizeSliderMax(e) - 6) * 2).round(),
-                  onChangeStart: (_) {
-                    if (!_fontPanelSnapshotTaken) {
-                      _pushUndo();
-                      _fontPanelSnapshotTaken = true;
-                    }
-                  },
-                  onChanged: (v) =>
-                      mutate(() => e.fontSize = v, snapshot: false),
-                  onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
-                ),
-              ),
-              IconButton(
-                tooltip: 'Size bara',
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.add_circle_outline),
-                onPressed: () => mutate(
-                  () => e.fontSize = (e.fontSize + sizeStep).clamp(6, 160),
-                ),
-              ),
-              const SizedBox(width: 8),
-              for (final (align, icon) in const [
-                ('right', Icons.format_align_right),
-                ('center', Icons.format_align_center),
-                ('left', Icons.format_align_left),
-                ('justify', Icons.format_align_justify),
-              ])
-                IconButton(
-                  tooltip: align,
-                  visualDensity: VisualDensity.compact,
-                  isSelected: e.alignment == align,
-                  icon: Icon(icon),
-                  onPressed: () => mutate(() => e.alignment = align),
-                ),
-              const SizedBox(width: 8),
-              sliderRow(
-                'Line',
-                e.lineHeight,
-                0.9,
-                2.6,
-                34,
-                (v) => e.lineHeight = v,
-                valueText: e.lineHeight.toStringAsFixed(2),
-                width: 110,
-              ),
-              const SizedBox(width: 8),
-              sliderRow(
-                'Letter spacing',
-                extraNum('letterSpacing', 0).clamp(-1.0, 8.0),
-                -1,
-                8,
-                36,
-                (v) => e.extra['letterSpacing'] = v,
-                valueText: extraNum('letterSpacing', 0).toStringAsFixed(2),
-                width: 110,
-              ),
-            ]),
-            // Text colour + box background colour.
-            hRow([
-              const Text('Text:'),
-              const SizedBox(width: 6),
-              for (final c in colours)
-                swatch(
-                  c,
-                  e.colorValue == c,
-                  () => mutate(() => e.colorValue = c),
-                ),
-              const SizedBox(width: 10),
-              const Text('BG:'),
-              const SizedBox(width: 6),
-              for (final c in bgColours)
-                swatch(
-                  c,
-                  e.backgroundColorValue == c,
-                  () => mutate(() {
-                    e.backgroundColorValue = c;
-                    if (e.extra['highlightMode'] == 'bg') {
-                      e.extra['highlightMode'] = 'none';
-                    }
-                  }),
-                ),
-            ]),
-            // Highlight: line marker ya poora box bg.
-            hRow([
-              const Text('Highlight:'),
-              const SizedBox(width: 6),
-              for (final (mode, label) in const [
-                ('none', 'Off'),
-                ('line', 'Line'),
-                ('bg', 'Box BG'),
-              ]) ...[
-                ChoiceChip(
-                  label: Text(label),
-                  selected: highlightMode == mode,
-                  onSelected: (_) => mutate(() {
-                    e.extra['highlightMode'] = mode;
-                    if (mode == 'bg') {
-                      e.backgroundColorValue = highlightColour;
-                    }
-                  }),
-                ),
-                const SizedBox(width: 6),
-              ],
-              for (final c in highlightColours)
-                swatch(c, highlightColour == c, () {
-                  mutate(() {
-                    e.extra['highlightColorValue'] = c;
-                    if (highlightMode == 'none') {
-                      e.extra['highlightMode'] = 'line';
-                    } else if (highlightMode == 'bg') {
-                      e.backgroundColorValue = c;
-                    }
-                  });
-                }),
-            ]),
-            // Outline (stroke) width + colour.
-            hRow([
-              const Text('Outline:'),
-              const SizedBox(width: 6),
-              FilterChip(
-                label: const Text('On'),
-                selected: strokeWidth > 0,
-                onSelected: (on) => mutate(
-                  () => e.extra['strokeWidth'] = on
-                      ? (strokeWidth > 0 ? strokeWidth : 1.0)
-                      : 0.0,
-                ),
-              ),
-              sliderRow(
-                'Width',
-                strokeWidth,
-                0,
-                10,
-                100,
-                (v) => e.extra['strokeWidth'] = v,
-              ),
-              const SizedBox(width: 6),
-              for (final c in colours)
-                swatch(
-                  c,
-                  strokeColour == c,
-                  () => mutate(() => e.extra['strokeColorValue'] = c),
-                ),
-            ]),
-            // Shadow on/off + blur + offset X/Y + colour.
-            hRow([
-              const Text('Shadow:'),
-              const SizedBox(width: 6),
-              FilterChip(
-                label: const Text('On'),
-                selected: shadowOn,
-                onSelected: (on) => mutate(() {
-                  if (on) {
-                    e.extra['shadowBlur'] = shadowBlur > 0 ? shadowBlur : 3.0;
-                    e.extra['shadowDx'] = shadowDx != 0 ? shadowDx : 2.0;
-                    e.extra['shadowDy'] = shadowDy != 0 ? shadowDy : 2.0;
-                  } else {
-                    e.extra['shadowBlur'] = 0.0;
-                    e.extra['shadowDx'] = 0.0;
-                    e.extra['shadowDy'] = 0.0;
-                  }
-                }),
-              ),
-              sliderRow(
-                'Blur',
-                shadowBlur,
-                0,
-                12,
-                24,
-                (v) => e.extra['shadowBlur'] = v,
-                width: 100,
-              ),
-              sliderRow(
-                'X',
-                shadowDx,
-                -10,
-                10,
-                40,
-                (v) => e.extra['shadowDx'] = v,
-                width: 100,
-              ),
-              sliderRow(
-                'Y',
-                shadowDy,
-                -10,
-                10,
-                40,
-                (v) => e.extra['shadowDy'] = v,
-                width: 100,
-              ),
-              const SizedBox(width: 6),
-              for (final c in colours)
-                swatch(
-                  c,
-                  shadowColour == c,
-                  () => mutate(() => e.extra['shadowColorValue'] = c),
-                ),
-            ]),
-            // Border preset (cycle) — Layout tool wala hi preset.
-            hRow([
-              const Text('Border:'),
-              const SizedBox(width: 6),
-              ActionChip(
-                avatar: const Icon(Icons.border_all_outlined, size: 18),
-                label: Text(borderPresetOf(e).name),
-                onPressed: _cycleBorder,
-              ),
-              const SizedBox(width: 6),
-              const Text('(tap = next border)'),
-              if (e.type == 'headline' ||
-                  e.type == 'banner' ||
-                  e.type == 'masthead') ...[
-                const SizedBox(width: 12),
-                ActionChip(
-                  avatar: const Icon(Icons.fit_screen_outlined, size: 18),
-                  label: const Text('Headline Fit'),
-                  onPressed: _autoFitHeadline,
-                ),
-                const SizedBox(width: 6),
-                ActionChip(
-                  avatar: const Icon(Icons.text_format_outlined, size: 18),
-                  label: const Text('Heading Style'),
-                  onPressed: _headingStyleSheet,
-                ),
-              ],
-            ]),
+    return switch (_activeSubTool) {
+      // Style presets + font family + bold/italic/underline.
+      'style' => [
+        const Text('Style:'),
+        const SizedBox(width: 6),
+        for (final style in wf.ParagraphStyles.all.where(
+          (s) => s.id != wf.ParagraphStyleId.sidebar,
+        )) ...[
+          ChoiceChip(
+            label: Text(style.name),
+            selected: e.extra['paragraphStyle'] == style.id.name,
+            onSelected: (_) =>
+                mutate(() => wf.ParagraphStyles.apply(style.id, e)),
+          ),
+          const SizedBox(width: 6),
+        ],
+        DropdownButton<String>(
+          value: allFonts.contains(e.fontFamily) ? e.fontFamily : fonts.first,
+          items: [
+            for (final f in allFonts)
+              DropdownMenuItem(value: f, child: Text(f)),
           ],
+          onChanged: (f) {
+            if (f != null) mutate(() => e.fontFamily = f);
+          },
         ),
-      ),
-    );
-  }
-
-  Widget _buildBottomBar(BuildContext context, PageElement? selected) {
-    final locked = selected != null && _isLocked(selected);
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: 'Previous page',
-              onPressed: _pageIndex > 0
-                  ? () => _goToPage(_pageIndex - 1)
-                  : null,
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Text('Page ${_pageIndex + 1} of ${_project.pages.length}'),
-            IconButton(
-              tooltip: 'Next page',
-              onPressed: _pageIndex < _project.pages.length - 1
-                  ? () => _goToPage(_pageIndex + 1)
-                  : null,
-              icon: const Icon(Icons.chevron_right),
-            ),
-            const Spacer(),
-            IconButton(
-              tooltip: 'Edit text',
-              onPressed: selected == null || selected.type == 'line' || locked
-                  ? null
-                  : _editSelectedText,
-              icon: const Icon(Icons.edit_outlined),
-            ),
-            IconButton(
-              tooltip: 'Style preset',
-              onPressed:
-                  selected == null ||
-                      selected.type == 'line' ||
-                      selected.type == 'image' ||
-                      locked
-                  ? null
-                  : _applyStylePreset,
-              icon: const Icon(Icons.palette_outlined),
-            ),
-            IconButton(
-              tooltip: 'Duplicate',
-              onPressed: selected == null ? null : _duplicateSelected,
-              icon: const Icon(Icons.copy_outlined),
-            ),
-            IconButton(
-              tooltip: locked ? 'Unlock' : 'Lock',
-              onPressed: selected == null ? null : _toggleLock,
-              icon: Icon(locked ? Icons.lock : Icons.lock_open_outlined),
-            ),
-            IconButton(
-              tooltip: 'Delete',
-              onPressed: selected == null || locked ? null : _deleteSelected,
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ],
+        const SizedBox(width: 6),
+        FilterChip(
+          label: const Text('B', style: TextStyle(fontWeight: FontWeight.w900)),
+          selected: e.fontWeight >= 700,
+          onSelected: (on) => mutate(() => e.fontWeight = on ? 800 : 400),
         ),
-      ),
-    );
+        const SizedBox(width: 6),
+        FilterChip(
+          label: const Text('I', style: TextStyle(fontStyle: FontStyle.italic)),
+          selected: e.extra['italic'] == true,
+          onSelected: (on) => mutate(() => e.extra['italic'] = on),
+        ),
+        const SizedBox(width: 6),
+        FilterChip(
+          label: const Text(
+            'U',
+            style: TextStyle(decoration: TextDecoration.underline),
+          ),
+          selected: e.extra['underline'] == true,
+          onSelected: (on) => mutate(() => e.extra['underline'] = on),
+        ),
+      ],
+      // Size (6 se dense).
+      'size' => [
+        const Icon(Icons.text_fields, size: 18),
+        const SizedBox(width: 6),
+        Text('Size ${e.fontSize.toStringAsFixed(1)}'),
+        IconButton(
+          tooltip: 'Size chhota',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.remove_circle_outline),
+          onPressed: () =>
+              mutate(() => e.fontSize = (e.fontSize - sizeStep).clamp(6, 160)),
+        ),
+        SizedBox(
+          width: 150,
+          child: Slider(
+            value: e.fontSize.clamp(6, _sizeSliderMax(e)),
+            min: 6,
+            max: _sizeSliderMax(e),
+            divisions: ((_sizeSliderMax(e) - 6) * 2).round(),
+            onChangeStart: (_) {
+              if (!_fontPanelSnapshotTaken) {
+                _pushUndo();
+                _fontPanelSnapshotTaken = true;
+              }
+            },
+            onChanged: (v) => mutate(() => e.fontSize = v, snapshot: false),
+            onChangeEnd: (_) => _fontPanelSnapshotTaken = false,
+          ),
+        ),
+        IconButton(
+          tooltip: 'Size bara',
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.add_circle_outline),
+          onPressed: () =>
+              mutate(() => e.fontSize = (e.fontSize + sizeStep).clamp(6, 160)),
+        ),
+      ],
+      'align' => [
+        for (final (align, icon) in const [
+          ('right', Icons.format_align_right),
+          ('center', Icons.format_align_center),
+          ('left', Icons.format_align_left),
+          ('justify', Icons.format_align_justify),
+        ])
+          IconButton(
+            tooltip: align,
+            visualDensity: VisualDensity.compact,
+            isSelected: e.alignment == align,
+            icon: Icon(icon),
+            onPressed: () => mutate(() => e.alignment = align),
+          ),
+      ],
+      'spacing' => [
+        sliderItem(
+          'Line',
+          e.lineHeight,
+          0.9,
+          2.6,
+          34,
+          (v) => e.lineHeight = v,
+          valueText: e.lineHeight.toStringAsFixed(2),
+          width: 110,
+        ),
+        const SizedBox(width: 8),
+        sliderItem(
+          'Letter spacing',
+          extraNum('letterSpacing', 0).clamp(-1.0, 8.0),
+          -1,
+          8,
+          36,
+          (v) => e.extra['letterSpacing'] = v,
+          valueText: extraNum('letterSpacing', 0).toStringAsFixed(2),
+          width: 110,
+        ),
+      ],
+      // Text colour + box background colour.
+      'colour' => [
+        const Text('Text:'),
+        const SizedBox(width: 6),
+        for (final c in colours)
+          swatch(c, e.colorValue == c, () => mutate(() => e.colorValue = c)),
+        const SizedBox(width: 10),
+        const Text('BG:'),
+        const SizedBox(width: 6),
+        for (final c in bgColours)
+          swatch(
+            c,
+            e.backgroundColorValue == c,
+            () => mutate(() {
+              e.backgroundColorValue = c;
+              if (e.extra['highlightMode'] == 'bg') {
+                e.extra['highlightMode'] = 'none';
+              }
+            }),
+          ),
+      ],
+      // Highlight: line marker ya poora box bg.
+      'highlight' => [
+        const Text('Highlight:'),
+        const SizedBox(width: 6),
+        for (final (mode, label) in const [
+          ('none', 'Off'),
+          ('line', 'Line'),
+          ('bg', 'Box BG'),
+        ]) ...[
+          ChoiceChip(
+            label: Text(label),
+            selected: highlightMode == mode,
+            onSelected: (_) => mutate(() {
+              e.extra['highlightMode'] = mode;
+              if (mode == 'bg') {
+                e.backgroundColorValue = highlightColour;
+              }
+            }),
+          ),
+          const SizedBox(width: 6),
+        ],
+        for (final c in highlightColours)
+          swatch(c, highlightColour == c, () {
+            mutate(() {
+              e.extra['highlightColorValue'] = c;
+              if (highlightMode == 'none') {
+                e.extra['highlightMode'] = 'line';
+              } else if (highlightMode == 'bg') {
+                e.backgroundColorValue = c;
+              }
+            });
+          }),
+      ],
+      // Outline (stroke) width + colour.
+      'outline' => [
+        const Text('Outline:'),
+        const SizedBox(width: 6),
+        FilterChip(
+          label: const Text('On'),
+          selected: strokeWidth > 0,
+          onSelected: (on) => mutate(
+            () => e.extra['strokeWidth'] = on
+                ? (strokeWidth > 0 ? strokeWidth : 1.0)
+                : 0.0,
+          ),
+        ),
+        sliderItem(
+          'Width',
+          strokeWidth,
+          0,
+          10,
+          100,
+          (v) => e.extra['strokeWidth'] = v,
+        ),
+        const SizedBox(width: 6),
+        for (final c in colours)
+          swatch(
+            c,
+            strokeColour == c,
+            () => mutate(() => e.extra['strokeColorValue'] = c),
+          ),
+      ],
+      // Shadow on/off + blur + offset X/Y + colour.
+      'shadow' => [
+        const Text('Shadow:'),
+        const SizedBox(width: 6),
+        FilterChip(
+          label: const Text('On'),
+          selected: shadowOn,
+          onSelected: (on) => mutate(() {
+            if (on) {
+              e.extra['shadowBlur'] = shadowBlur > 0 ? shadowBlur : 3.0;
+              e.extra['shadowDx'] = shadowDx != 0 ? shadowDx : 2.0;
+              e.extra['shadowDy'] = shadowDy != 0 ? shadowDy : 2.0;
+            } else {
+              e.extra['shadowBlur'] = 0.0;
+              e.extra['shadowDx'] = 0.0;
+              e.extra['shadowDy'] = 0.0;
+            }
+          }),
+        ),
+        sliderItem(
+          'Blur',
+          shadowBlur,
+          0,
+          12,
+          24,
+          (v) => e.extra['shadowBlur'] = v,
+          width: 100,
+        ),
+        sliderItem(
+          'X',
+          shadowDx,
+          -10,
+          10,
+          40,
+          (v) => e.extra['shadowDx'] = v,
+          width: 100,
+        ),
+        sliderItem(
+          'Y',
+          shadowDy,
+          -10,
+          10,
+          40,
+          (v) => e.extra['shadowDy'] = v,
+          width: 100,
+        ),
+        const SizedBox(width: 6),
+        for (final c in colours)
+          swatch(
+            c,
+            shadowColour == c,
+            () => mutate(() => e.extra['shadowColorValue'] = c),
+          ),
+      ],
+      // Border preset (cycle) + headline tools — default.
+      _ => [
+        const Text('Border:'),
+        const SizedBox(width: 6),
+        ActionChip(
+          avatar: const Icon(Icons.border_all_outlined, size: 18),
+          label: Text(borderPresetOf(e).name),
+          onPressed: _cycleBorder,
+        ),
+        const SizedBox(width: 6),
+        const Text('(tap = next border)'),
+        if (e.type == 'headline' ||
+            e.type == 'banner' ||
+            e.type == 'masthead') ...[
+          const SizedBox(width: 12),
+          ActionChip(
+            avatar: const Icon(Icons.fit_screen_outlined, size: 18),
+            label: const Text('Headline Fit'),
+            onPressed: _autoFitHeadline,
+          ),
+          const SizedBox(width: 6),
+          ActionChip(
+            avatar: const Icon(Icons.text_format_outlined, size: 18),
+            label: const Text('Heading Style'),
+            onPressed: _headingStyleSheet,
+          ),
+        ],
+      ],
+    };
   }
 
   Widget _buildCanvasArea(BuildContext context) {
@@ -4515,7 +4552,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               _tapDownId == e.id &&
               _handlePointerId != event.pointer) {
             final tool = _toolForElement(e);
-            if (tool != null) _activeTool = tool;
+            if (tool != null) _openTool(tool);
           }
           if (_handlePointerId == event.pointer) _handlePointerId = null;
           _tapDownPos = null;
