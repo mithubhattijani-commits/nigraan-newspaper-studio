@@ -13,4 +13,19 @@ void main() {
     expect(back.pages.first.elements[1].imagePath, '/tmp/a.jpg');
     expect(back.pages.first.elements[0].type, PageElementType.banner);
   });
+
+  test('image crop zoom/pan persists in JSON and clamps', () {
+    final e = PageElement.imageBox('/tmp/a.jpg')
+      ..imageZoom = 2.5
+      ..imageOffsetX = -0.5
+      ..imageOffsetY = 3; // clamp to 1
+    final back = PageElement.fromJson(e.toJson());
+    expect(back.imageZoom, 2.5);
+    expect(back.imageOffsetX, -0.5);
+    expect(back.imageOffsetY, 1);
+    expect(back.hasImageCrop, isTrue);
+    back.resetImageCrop();
+    expect(back.hasImageCrop, isFalse);
+    expect(back.imageZoom, 1);
+  });
 }

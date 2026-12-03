@@ -55,6 +55,26 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   List<String> _customFonts = const [];
   bool _fontPanelSnapshotTaken = false;
 
+  /// Photo-editor layout: big preview on top, main tools row at the
+  /// bottom; tapping a tool shows its options in the strip above the
+  /// tools row. 'add' | 'font' | 'photo' | 'layout' | 'page' | 'edit'.
+  String _activeTool = 'add';
+
+  /// In-box photo crop gesture state (drag = pan, two fingers = zoom).
+  final Map<int, Offset> _cropPointers = {};
+  double _cropPinchStartDist = 0;
+  double _cropPinchStartZoom = 1;
+  bool _cropSnapshotTaken = false;
+
+  bool get _cropMode {
+    final s = _selected;
+    return _activeTool == 'photo' &&
+        s != null &&
+        s.type == 'image' &&
+        !_isLocked(s) &&
+        (s.imagePath?.isNotEmpty ?? false);
+  }
+
   final List<_Snapshot> _undoStack = [];
   final List<_Snapshot> _redoStack = [];
 
@@ -664,6 +684,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         _pushUndo();
         if (target != null && target.type == 'image') {
           target.imagePath = path;
+          target.resetImageCrop();
           if (target.text == 'Photo') target.text = '';
           _selectedId = target.id;
         } else {
@@ -684,6 +705,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           page.elements.add(element);
           _selectedId = element.id;
         }
+        // Photo aate hi crop options khul jayein (pan/zoom/box size).
+        _activeTool = 'photo';
         _project.touch();
       });
     } catch (e) {
@@ -1803,19 +1826,298 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           ),
         ],
       ),
+      // Photo-editor layout: bara preview upar, neeche options strip,
+      // sab se neeche main tools ki line. Tool par tap karne se usi
+      // tool ke options strip mein line mein show hote hain.
       body: Column(
         children: [
-          _buildSetupBar(context),
-          _buildAddBar(context),
-          _buildToolsBar(context, selected),
           Expanded(
             child: Container(
               color: scheme.surfaceContainerHighest,
               child: _buildCanvasArea(context),
             ),
           ),
-          _buildFontPanel(context, selected),
-          _buildBottomBar(context, selected),
+          _buildOptionsStrip(context, selected),
+          _buildMainToolsRow(context),
+        ],
+      ),
+    );
+  }
+
+  /// Neeche wali main tools line (photo editor jaisi). Har tool par
+  /// tap karne se uske options upar wali strip mein aa jate hain.
+  Widget _buildMainToolsRow(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    const tools = <(String, IconData, String)>[
+      ('add', Icons.add_box_outlined, 'Add'),
+      ('font', Icons.text_fields, 'Font'),
+      ('photo', Icons.crop, 'Photo'),
+      ('layout', Icons.dashboard_customize_outlined, 'Layout'),
+      ('page', Icons.description_outlined, 'Page'),
+      ('edit', Icons.edit_outlined, 'Edit'),
+    ];
+    return Material(
+      color: scheme.surfaceContainerLow,
+      child: SafeArea(
+        top: false,
+        child: Row(
+          children: [
+            for (final (id, icon, label) in tools)
+              Expanded(
+                child: InkWell(
+                  onTap: () => setState(() => _activeTool = id),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          icon,
+                          size: 23,
+                          color: _activeTool == id
+                              ? scheme.primary
+                              : scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: _activeTool == id
+                                ? FontWeight.w800
+                                : FontWeight.w500,
+                            color: _activeTool == id
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Container(
+                          height: 3,
+                          width: 26,
+                          decoration: BoxDecoration(
+                            color: _activeTool == id
+                                ? scheme.primary
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Selected tool ke options — fixed height strip taake tool badalne
+  /// par preview jump na kare; zyada options hon to strip ke andar
+  /// scroll ho jata hai.
+  Widget _buildOptionsStrip(BuildContext context, PageElement? selected) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget hint(String text) => Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: TextStyle(color: scheme.onSurfaceVariant),
+        ),
+      ),
+    );
+    final Widget content = switch (_activeTool) {
+      'font' =>
+        (selected == null ||
+                !const {
+                  'text',
+                  'headline',
+                  'banner',
+                  'masthead',
+                  'table',
+                }.contains(selected.type) ||
+                _isLocked(selected))
+            ? hint('Pehle page par koi text / headline box select karein')
+            : _buildFontPanel(context, selected),
+      'photo' => _buildPhotoPanel(context, selected),
+      'layout' => _buildToolsBar(context, selected),
+      'page' => _buildSetupBar(context),
+      'edit' => _buildBottomBar(context, selected),
+      _ => _buildAddBar(context),
+    };
+    return Material(
+      color: scheme.surface,
+      elevation: 2,
+      child: SizedBox(
+        height: 118,
+        width: double.infinity,
+        child: SingleChildScrollView(
+          child: Align(alignment: Alignment.topCenter, child: content),
+        ),
+      ),
+    );
+  }
+
+  /// Photo tool ke options: box ka size (bara/chhota), andar ki photo
+  /// ka zoom aur pan (konsa hissa nazar aaye), reset, photo badlein,
+  /// shape. Photo ko box ke andar pakar kar drag karne se bhi pan
+  /// hota hai, do ungliyon se pinch zoom.
+  Widget _buildPhotoPanel(BuildContext context, PageElement? selected) {
+    if (selected == null || selected.type != 'image') {
+      return Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Pehle page par photo box select karein'),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              onPressed: () => _pickPhoto(),
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              label: const Text('Photo lagayein'),
+            ),
+          ],
+        ),
+      );
+    }
+    final e = selected;
+    final locked = _isLocked(e);
+    final hasPhoto = e.imagePath?.isNotEmpty ?? false;
+    void mutate(void Function() change, {bool snapshot = true}) {
+      setState(() {
+        if (snapshot) _pushUndo();
+        change();
+        _project.touch();
+      });
+    }
+
+    Widget sliderRow(
+      String label,
+      double value,
+      double min,
+      double max,
+      ValueChanged<double>? onChanged, {
+      String? valueText,
+    }) => Row(
+      children: [
+        SizedBox(width: 86, child: Text(label)),
+        Expanded(
+          child: Slider(
+            value: value.clamp(min, max),
+            min: min,
+            max: max,
+            onChangeStart: onChanged == null
+                ? null
+                : (_) {
+                    if (!_cropSnapshotTaken) {
+                      _pushUndo();
+                      _cropSnapshotTaken = true;
+                    }
+                  },
+            onChanged: onChanged == null
+                ? null
+                : (v) => mutate(() => onChanged(v), snapshot: false),
+            onChangeEnd: (_) => _cropSnapshotTaken = false,
+          ),
+        ),
+        SizedBox(
+          width: 44,
+          child: Text(
+            valueText ?? '${value.round()}',
+            textAlign: TextAlign.end,
+          ),
+        ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                const Icon(Icons.crop, size: 18),
+                const SizedBox(width: 6),
+                Text(
+                  hasPhoto
+                      ? 'Photo ko pakar kar hilayein, pinch se zoom'
+                      : 'Is box mein photo nahi hai',
+                ),
+                const SizedBox(width: 10),
+                ActionChip(
+                  avatar: const Icon(Icons.photo_library_outlined, size: 18),
+                  label: const Text('Photo badlein'),
+                  onPressed: locked ? null : () => _pickPhoto(replace: true),
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.restart_alt, size: 18),
+                  label: const Text('Reset'),
+                  onPressed: locked || !hasPhoto
+                      ? null
+                      : () => mutate(e.resetImageCrop),
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.circle_outlined, size: 18),
+                  label: const Text('Shape'),
+                  onPressed: locked ? null : _cycleShape,
+                ),
+              ],
+            ),
+          ),
+          sliderRow(
+            'Box width',
+            e.width,
+            40,
+            math.max(41, _page.width - _margin * 2),
+            locked
+                ? null
+                : (v) {
+                    e.width = v;
+                    _snapAndClamp(e);
+                  },
+          ),
+          sliderRow(
+            'Box height',
+            e.height,
+            24,
+            math.max(25, _page.height - _margin * 2),
+            locked
+                ? null
+                : (v) {
+                    e.height = v;
+                    _snapAndClamp(e);
+                  },
+          ),
+          sliderRow(
+            'Photo zoom',
+            e.imageZoom,
+            1,
+            4,
+            locked || !hasPhoto ? null : (v) => e.imageZoom = v,
+            valueText: '${e.imageZoom.toStringAsFixed(1)}x',
+          ),
+          sliderRow(
+            'Left / Right',
+            e.imageOffsetX,
+            -1,
+            1,
+            locked || !hasPhoto ? null : (v) => e.imageOffsetX = v,
+            valueText: '${(e.imageOffsetX * 100).round()}%',
+          ),
+          sliderRow(
+            'Upar / Neeche',
+            e.imageOffsetY,
+            -1,
+            1,
+            locked || !hasPhoto ? null : (v) => e.imageOffsetY = v,
+            valueText: '${(e.imageOffsetY * 100).round()}%',
+          ),
         ],
       ),
     );
@@ -2482,15 +2784,54 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       height: e.height * scale,
       child: Listener(
         behavior: HitTestBehavior.opaque,
-        onPointerDown: (_) {
+        onPointerDown: (event) {
           setState(() {
             _selectedId = e.id;
             _interacting = true;
             _dragSnapshotTaken = false;
           });
+          // Photo tool mein selected photo par ungli = crop pan/pinch,
+          // box move nahi hota.
+          if (_activeTool == 'photo' &&
+              e.type == 'image' &&
+              !locked &&
+              (e.imagePath?.isNotEmpty ?? false)) {
+            _cropPointers[event.pointer] = event.position;
+            if (_cropPointers.length == 2) {
+              final pts = _cropPointers.values.toList();
+              _cropPinchStartDist = (pts[0] - pts[1]).distance;
+              _cropPinchStartZoom = e.imageZoom;
+            }
+          }
         },
         onPointerMove: (event) {
           if (locked || _resizing) return;
+          if (_cropPointers.containsKey(event.pointer)) {
+            if (!_dragSnapshotTaken) {
+              _pushUndo();
+              _dragSnapshotTaken = true;
+            }
+            _cropPointers[event.pointer] = event.position;
+            setState(() {
+              if (_cropPointers.length >= 2 && _cropPinchStartDist > 0) {
+                final pts = _cropPointers.values.toList();
+                final dist = (pts[0] - pts[1]).distance;
+                e.imageZoom = _cropPinchStartZoom * dist / _cropPinchStartDist;
+              } else {
+                // Zoom 1 par pan nazar aaye is liye halka zoom khud lag jaye.
+                if (e.imageZoom <= 1.001) e.imageZoom = 1.2;
+                // Photo ko jis taraf kheenchein, wohi hissa nazar aaye:
+                // drag right = left wala hissa, drag down = upar wala.
+                final boxW = math.max(1.0, e.width * scale);
+                final boxH = math.max(1.0, e.height * scale);
+                e.imageOffsetX =
+                    e.imageOffsetX - event.delta.dx / boxW * 2 / e.imageZoom;
+                e.imageOffsetY =
+                    e.imageOffsetY - event.delta.dy / boxH * 2 / e.imageZoom;
+              }
+            });
+            return;
+          }
           if (!_dragSnapshotTaken) {
             _pushUndo();
             _dragSnapshotTaken = true;
@@ -2509,15 +2850,21 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             e.y = p.y;
           });
         },
-        onPointerUp: (_) => setState(() {
-          _interacting = false;
+        onPointerUp: (event) => setState(() {
+          _cropPointers.remove(event.pointer);
+          if (_cropPointers.isEmpty) _interacting = false;
           if (!locked && _dragSnapshotTaken) {
-            // Chhorne par box khud column line/margin mein fit ho jata hai.
-            _snapAndClamp(e);
+            if (e.type != 'image' || _activeTool != 'photo') {
+              // Chhorne par box khud column line/margin mein fit ho jata hai.
+              _snapAndClamp(e);
+            }
             _project.touch();
           }
         }),
-        onPointerCancel: (_) => setState(() => _interacting = false),
+        onPointerCancel: (event) => setState(() {
+          _cropPointers.remove(event.pointer);
+          _interacting = false;
+        }),
         child: GestureDetector(
           onDoubleTap: locked
               ? null
@@ -2546,10 +2893,46 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                     right: 2,
                     child: Icon(Icons.lock, size: 14, color: scheme.primary),
                   ),
+                if (isSelected && _cropMode)
+                  Positioned(
+                    left: 4,
+                    top: 4,
+                    child: IgnorePointer(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.62),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.pan_tool_outlined,
+                              size: 13,
+                              color: Colors.white,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Photo hilayein',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 if (isSelected && !locked)
                   Positioned(
-                    right: -11,
-                    bottom: -11,
+                    right: -15,
+                    bottom: -15,
                     child: Listener(
                       behavior: HitTestBehavior.opaque,
                       onPointerDown: (_) {
@@ -2595,8 +2978,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                         _interacting = false;
                       }),
                       child: Container(
-                        width: 22,
-                        height: 22,
+                        width: 30,
+                        height: 30,
                         decoration: BoxDecoration(
                           color: scheme.primary,
                           shape: BoxShape.circle,
@@ -2604,7 +2987,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                         ),
                         child: Icon(
                           Icons.open_in_full,
-                          size: 11,
+                          size: 15,
                           color: scheme.onPrimary,
                         ),
                       ),
@@ -2857,18 +3240,31 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             : Stack(
                 fit: StackFit.expand,
                 children: [
-                  RotatedBox(
-                    quarterTurns: quarterTurns,
-                    child: ColorFiltered(
-                      colorFilter: ColorFilter.matrix(matrix),
-                      child: Image.file(
-                        File(path),
-                        fit: BoxFit.cover,
-                        errorBuilder: (_, _, _) => Center(
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            size: math.max(18, 48 * scale),
-                            color: const Color(0xFF5B6577),
+                  // In-box crop: zoom + pan alignment se wohi hissa
+                  // nazar aata hai jo user ne choose kiya (PDF bhi
+                  // editedImageBytes mein yehi maths use karta hai).
+                  ClipRect(
+                    child: Transform.scale(
+                      scale: e.imageZoom,
+                      alignment: Alignment(e.imageOffsetX, e.imageOffsetY),
+                      child: RotatedBox(
+                        quarterTurns: quarterTurns,
+                        child: ColorFiltered(
+                          colorFilter: ColorFilter.matrix(matrix),
+                          child: Image.file(
+                            File(path),
+                            fit: BoxFit.cover,
+                            alignment: Alignment(
+                              e.imageOffsetX,
+                              e.imageOffsetY,
+                            ),
+                            errorBuilder: (_, _, _) => Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                size: math.max(18, 48 * scale),
+                                color: const Color(0xFF5B6577),
+                              ),
+                            ),
                           ),
                         ),
                       ),

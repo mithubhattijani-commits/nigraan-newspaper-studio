@@ -46,6 +46,31 @@ void main() {
     expect((pixel.g - pixel.b).abs(), lessThan(4));
   });
 
+  test('editedImageBytes crops the chosen pan/zoom region for PDF', () {
+    // Left half red, right half blue; pan to right edge at zoom 2 in a
+    // square box must yield only blue.
+    final source = img.Image(width: 80, height: 40);
+    img.fill(source, color: img.ColorRgb8(255, 0, 0));
+    img.fillRect(
+      source,
+      x1: 40,
+      y1: 0,
+      x2: 79,
+      y2: 39,
+      color: img.ColorRgb8(0, 0, 255),
+    );
+    final edited = PdfExportService.editedImageBytes(img.encodePng(source), {
+      'imageZoom': 2.0,
+      'imageOffsetX': 1.0,
+      'imageOffsetY': 0.0,
+    }, boxAspect: 1.0);
+    final decoded = img.decodeImage(edited)!;
+    expect(decoded.width, decoded.height);
+    final pixel = decoded.getPixel(decoded.width ~/ 2, decoded.height ~/ 2);
+    expect(pixel.b, greaterThan(200));
+    expect(pixel.r, lessThan(60));
+  });
+
   test('buildPdf keeps masthead/banner/line with shaped Urdu text', () async {
     final dir = await Directory.systemTemp.createTemp('nigraan-pdf-test');
     addTearDown(() => dir.delete(recursive: true));

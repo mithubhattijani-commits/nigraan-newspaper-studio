@@ -72,6 +72,25 @@ class PageElement {
   String? get imagePath => extra['imagePath']?.toString();
   set imagePath(String? v) =>
       v == null ? extra.remove('imagePath') : extra['imagePath'] = v;
+
+  /// Photo crop inside the box: zoom 1..4 (1 = full cover fit) and
+  /// pan offsets -1..1 (alignment: -1 left/top edge, 0 centre,
+  /// 1 right/bottom edge). Stored in [extra] so JSON, undo snapshots,
+  /// templates and PDF export all carry them with no schema change.
+  double get imageZoom => _d(extra['imageZoom'], 1).clamp(1.0, 4.0);
+  set imageZoom(double v) => extra['imageZoom'] = v.clamp(1.0, 4.0);
+  double get imageOffsetX => _d(extra['imageOffsetX'], 0).clamp(-1.0, 1.0);
+  set imageOffsetX(double v) => extra['imageOffsetX'] = v.clamp(-1.0, 1.0);
+  double get imageOffsetY => _d(extra['imageOffsetY'], 0).clamp(-1.0, 1.0);
+  set imageOffsetY(double v) => extra['imageOffsetY'] = v.clamp(-1.0, 1.0);
+  bool get hasImageCrop =>
+      imageZoom > 1.001 || imageOffsetX != 0 || imageOffsetY != 0;
+  void resetImageCrop() {
+    extra.remove('imageZoom');
+    extra.remove('imageOffsetX');
+    extra.remove('imageOffsetY');
+  }
+
   String get textAlign => alignment;
   set textAlign(String v) => alignment = v;
   bool get isRtl => textDirection != 'ltr';

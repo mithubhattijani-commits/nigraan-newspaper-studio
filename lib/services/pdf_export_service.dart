@@ -56,10 +56,16 @@ class PdfExportService {
   /// Applies stored photo edits (crop aspect, quarter-turn rotation,
   /// brightness/contrast/saturation) to [bytes]. Returns edited JPEG
   /// bytes, or the original bytes if decoding/editing fails.
+  ///
+  /// When [boxAspect] (box width/height) is given and the element has
+  /// an in-box crop (`imageZoom`/`imageOffsetX`/`imageOffsetY`), the
+  /// exact visible region the designer shows is cropped out, so the
+  /// PDF matches the pan/zoom the user chose.
   static Uint8List editedImageBytes(
     Uint8List bytes,
-    Map<String, dynamic> extra,
-  ) {
+    Map<String, dynamic> extra, {
+    double? boxAspect,
+  }) {
     try {
       final brightness = _num(extra['brightness'], 0).clamp(-1.0, 1.0);
       final contrast = _num(extra['contrast'], 1).clamp(0.0, 2.0);
@@ -68,11 +74,19 @@ class PdfExportService {
       final aspect = extra['aspectRatio'] is num
           ? (extra['aspectRatio'] as num).toDouble()
           : null;
+      final zoom = _num(extra['imageZoom'], 1).clamp(1.0, 4.0);
+      final offX = _num(extra['imageOffsetX'], 0).clamp(-1.0, 1.0);
+      final offY = _num(extra['imageOffsetY'], 0).clamp(-1.0, 1.0);
+      final hasCrop =
+          boxAspect != null &&
+          boxAspect > 0 &&
+          (zoom > 1.001 || offX != 0 || offY != 0);
       if (brightness == 0 &&
           contrast == 1 &&
           saturation == 1 &&
           quarterTurns == 0 &&
-          aspect == null) {
+          aspect == null &&
+          !hasCrop) {
         return bytes;
       }
       var image = img.decodeImage(bytes);
@@ -102,6 +116,36 @@ class PdfExportService {
       }
       if (quarterTurns != 0) {
         image = img.copyRotate(image, angle: quarterTurns * 90);
+      }
+      if (hasCrop) {
+        // Cover-crop to the box aspect at the pan alignment, then
+        // shrink by 1/zoom around the same focal point — identical
+        // maths to the designer's Transform.scale + alignment.
+        final target = boxAspect;
+        final current = image.width / image.height;
+        double sw, sh;
+        if (current > target) {
+          sh = image.height.toDouble();
+          sw = sh * target;
+        } else {
+          sw = image.width.toDouble();
+          sh = sw / target;
+        }
+        final fx = (offX + 1) / 2;
+        final fy = (offY + 1) / 2;
+        final sx = (image.width - sw) * fx;
+        final sy = (image.height - sh) * fy;
+        final cw = math.max(1, (sw / zoom).round());
+        final ch = math.max(1, (sh / zoom).round());
+        final cx = (sx + fx * sw * (1 - 1 / zoom))
+            .round()
+            .clamp(0, math.max(0, image.width - cw))
+            .toInt();
+        final cy = (sy + fy * sh * (1 - 1 / zoom))
+            .round()
+            .clamp(0, math.max(0, image.height - ch))
+            .toInt();
+        image = img.copyCrop(image, x: cx, y: cy, width: cw, height: ch);
       }
       if (brightness != 0 || contrast != 1 || saturation != 1) {
         // Photo studio brightness is additive (-1..1); image package
@@ -385,7 +429,11 @@ class PdfExportService {
           try {
             final file = File(path);
             if (await file.exists()) {
-              bytes = editedImageBytes(await file.readAsBytes(), e.extra);
+              bytes = editedImageBytes(
+                await file.readAsBytes(),
+                e.extra,
+                boxAspect: e.height > 0 ? e.width / e.height : null,
+              );
             }
           } catch (_) {
             bytes = null;
