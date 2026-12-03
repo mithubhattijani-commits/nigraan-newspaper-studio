@@ -9,6 +9,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../models/project.dart';
+import 'designer_tools_service.dart' as dt;
 import 'layout_tools.dart';
 import 'text_style_presets.dart';
 
@@ -305,6 +306,21 @@ class PdfExportService {
     );
   }
 
+  /// Gradient fill from `extra['gradient']` (designer_tools), or null.
+  /// pw.Alignment y grows upward (topLeft = (-1, 1)), opposite of the
+  /// screen, so the direction's y is flipped here.
+  static pw.LinearGradient? _gradient(PageElement e) {
+    final g = dt.gradientOf(e);
+    if (g == null) return null;
+    final (dx, dy) = g.direction;
+    return pw.LinearGradient(
+      begin: pw.Alignment(-dx, dy),
+      end: pw.Alignment(dx, -dy),
+      colors: [for (final c in g.colors) PdfColor.fromInt(c)],
+      stops: g.stops,
+    );
+  }
+
   static pw.BoxDecoration _decoration(
     PageElement e,
     double scale, {
@@ -312,8 +328,11 @@ class PdfExportService {
   }) {
     final preset = borderPresetOf(e);
     final shape = e.type == 'image' ? shapeOf(e) : 'rect';
+    // Photos keep their pixels; gradient fills apply to box elements.
+    final gradient = e.type == 'image' ? null : _gradient(e);
     return pw.BoxDecoration(
-      color: color,
+      color: gradient == null ? color : null,
+      gradient: gradient,
       shape: shape == 'oval' ? pw.BoxShape.circle : pw.BoxShape.rectangle,
       borderRadius: shape == 'rounded'
           ? pw.BorderRadius.circular(22 * scale)
@@ -408,6 +427,128 @@ class PdfExportService {
     );
   }
 
+  /// `type:'shape'` element (rectangle/circle/star/arrow/ribbon/line):
+  /// polygon points scaled into the box, ellipse, gradient or solid
+  /// fill, stroke and shadow — rasterised like text so the PDF matches
+  /// the canvas painter exactly. Optional text is overlaid centred.
+  static Future<pw.Widget> _shapeWidget(
+    PageElement e,
+    double scale,
+    double boxWidth,
+    double boxHeight,
+  ) async {
+    final def = dt.shapeDefOf(dt.shapeKindOf(e) ?? dt.ShapeKind.rectangle);
+    final gradient = dt.gradientOf(e);
+    final strokeWidth = _num(e.extra['strokeWidth'], 0) * scale;
+    final shadowBlur = _num(e.extra['shadowBlur'], 0) * scale;
+    final shadowDx = _num(e.extra['shadowDx'], 0) * scale;
+    final shadowDy = _num(e.extra['shadowDy'], 0) * scale;
+
+    Path pathFor(Rect rect) {
+      if (def.isEllipse) return Path()..addOval(rect);
+      if (def.points.isEmpty) return Path()..addRect(rect);
+      final path = Path();
+      for (var i = 0; i < def.points.length; i++) {
+        final (px, py) = def.points[i];
+        final x = rect.left + px * rect.width;
+        final y = rect.top + py * rect.height;
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      return path..close();
+    }
+
+    var pixelScale = 4.0;
+    final pixels = boxWidth * boxHeight * pixelScale * pixelScale;
+    if (pixels > 6000000) {
+      pixelScale = math.sqrt(6000000 / (boxWidth * boxHeight));
+    }
+    pixelScale = pixelScale.clamp(1.0, 4.0);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.scale(pixelScale);
+    final inset = strokeWidth / 2;
+    final rect = Rect.fromLTWH(
+      inset,
+      inset,
+      math.max(0, boxWidth - strokeWidth),
+      math.max(0, boxHeight - strokeWidth),
+    );
+    final path = pathFor(rect);
+    if (shadowBlur > 0 || shadowDx != 0 || shadowDy != 0) {
+      canvas.save();
+      canvas.translate(shadowDx, shadowDy);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = Color(_num(e.extra['shadowColorValue'], 0x66000000).toInt())
+          ..maskFilter = shadowBlur > 0
+              ? MaskFilter.blur(BlurStyle.normal, shadowBlur)
+              : null,
+      );
+      canvas.restore();
+    }
+    final fill = Paint();
+    if (gradient != null) {
+      final (dx, dy) = gradient.direction;
+      final center = Offset(boxWidth / 2, boxHeight / 2);
+      fill.shader = ui.Gradient.linear(
+        center - Offset(dx * boxWidth / 2, dy * boxHeight / 2),
+        center + Offset(dx * boxWidth / 2, dy * boxHeight / 2),
+        [for (final c in gradient.colors) Color(c)],
+        gradient.stops,
+      );
+    } else {
+      fill.color = Color(e.backgroundColorValue ?? 0xFF14532D);
+    }
+    canvas.drawPath(path, fill);
+    if (strokeWidth > 0) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..color = Color(e.colorValue),
+      );
+    }
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(
+      math.max(1, (boxWidth * pixelScale).ceil()),
+      math.max(1, (boxHeight * pixelScale).ceil()),
+    );
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    picture.dispose();
+    if (data == null) return pw.SizedBox(width: boxWidth, height: boxHeight);
+    final shapeImage = pw.Image(
+      pw.MemoryImage(data.buffer.asUint8List()),
+      width: boxWidth,
+      height: boxHeight,
+      fit: pw.BoxFit.fill,
+    );
+    if (e.text.trim().isEmpty) return shapeImage;
+    return pw.Stack(
+      fit: pw.StackFit.expand,
+      children: [
+        shapeImage,
+        pw.Positioned.fill(
+          child: await _styledText(
+            e,
+            scale,
+            boxWidth,
+            boxHeight,
+            align: TextAlign.center,
+            centerVertically: true,
+            horizontalPadding: 8 * scale,
+          ),
+        ),
+      ],
+    );
+  }
+
   static Future<pw.Widget> _elementWidget(
     PageElement e,
     NewspaperProject project,
@@ -420,8 +561,13 @@ class PdfExportService {
         ? null
         : PdfColor.fromInt(e.backgroundColorValue!);
     switch (e.type) {
+      case 'shape':
+        return _shapeWidget(e, scale, boxWidth, boxHeight);
       case 'line':
-        return pw.Container(color: PdfColor.fromInt(e.colorValue));
+        final gradient = _gradient(e);
+        return gradient == null
+            ? pw.Container(color: PdfColor.fromInt(e.colorValue))
+            : pw.Container(decoration: pw.BoxDecoration(gradient: gradient));
       case 'image':
         final path = e.imagePath;
         Uint8List? bytes;
@@ -502,13 +648,17 @@ class PdfExportService {
         return pw.Container(decoration: _decoration(e, scale), child: photo);
       case 'masthead':
         final banner = e.extra['banner']?.toString() ?? project.tagline;
-        final dateLine = [
-          if (banner.isNotEmpty) banner,
-          if (project.date.isNotEmpty) project.date,
-          if (project.edition.isNotEmpty) project.edition,
-          if (project.issueNumber.isNotEmpty) 'شمارہ ${project.issueNumber}',
-          if (project.price.isNotEmpty) project.price,
-        ].join(' • ');
+        // Master peshani ke neeche tagline/date alag elements hain.
+        final dateLine = e.extra['master'] == true
+            ? ''
+            : [
+                if (banner.isNotEmpty) banner,
+                if (project.date.isNotEmpty) project.date,
+                if (project.edition.isNotEmpty) project.edition,
+                if (project.issueNumber.isNotEmpty)
+                  'شمارہ ${project.issueNumber}',
+                if (project.price.isNotEmpty) project.price,
+              ].join(' • ');
         final dateHeight = dateLine.isEmpty ? 0.0 : boxHeight * 0.28;
         return pw.Container(
           decoration: _decoration(e, scale, color: bg),
@@ -679,8 +829,8 @@ class PdfExportService {
     for (final page in project.pages) {
       final format = formatFor(page, size);
       final scale = format.width / page.width;
-      final elements = [...page.elements]
-        ..sort((a, b) => a.zIndex.compareTo(b.zIndex));
+      // Hidden elements never print; layer order back-to-front.
+      final elements = dt.visibleInLayerOrder(page.elements);
       final children = <pw.Widget>[
         pw.Positioned.fill(
           child: pw.Container(
@@ -707,6 +857,10 @@ class PdfExportService {
             angle: e.rotation * math.pi / 180,
             child: child,
           );
+        }
+        final opacity = dt.opacityOf(e);
+        if (opacity < 1) {
+          child = pw.Opacity(opacity: opacity, child: child);
         }
         children.add(
           pw.Positioned(left: rect.left, top: rect.top, child: child),

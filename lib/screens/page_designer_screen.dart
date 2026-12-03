@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
@@ -9,10 +11,12 @@ import 'package:path_provider/path_provider.dart';
 import 'pdf_export_screen.dart';
 
 import '../models/project.dart';
+import '../services/designer_tools_service.dart' as dt;
 import '../services/layout_tools.dart';
 import '../services/snap_tools.dart';
 import '../services/text_style_presets.dart';
 import '../services/user_templates.dart';
+import '../services/word_features_service.dart' as wf;
 
 /// Visual page designer for Nigraan Newspaper Studio.
 ///
@@ -55,6 +59,17 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   List<String> _customFonts = const [];
   bool _fontPanelSnapshotTaken = false;
 
+  /// Corel/Word wiring state: multi-select (Layout tool), copy-style
+  /// clipboard, opacity slider snapshot, PNG/JPG page capture.
+  bool _multiSelect = false;
+  final Set<String> _multiIds = {};
+  Set<String> _dragIds = {};
+  Map<String, dynamic>? _copiedStyle;
+  bool _opacitySnapshotTaken = false;
+  final GlobalKey _canvasKey = GlobalKey();
+  bool _hideChromeForExport = false;
+  bool _exportingImage = false;
+
   /// Photo-editor layout: big preview on top, main tools row at the
   /// bottom; tapping a tool shows its options in the strip above the
   /// tools row. 'add' | 'font' | 'photo' | 'layout' | 'page' | 'edit'.
@@ -93,6 +108,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     }
     return null;
   }
+
+  /// Elements chosen in multi-select mode (page order, stale ids dropped).
+  List<PageElement> get _multiElements =>
+      _page.elements.where((e) => _multiIds.contains(e.id)).toList();
+
+  bool _isChosen(PageElement e) =>
+      e.id == _selectedId || _multiIds.contains(e.id);
 
   PageElement? get _masthead {
     for (final e in _page.elements) {
@@ -507,6 +529,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     if (_selected != null && !_page.elements.contains(_selected)) {
       _selectedId = null;
     }
+    _multiIds.removeWhere((id) => !_page.elements.any((e) => e.id == id));
     _project.touch();
   }
 
@@ -564,6 +587,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     setState(() {
       _pageIndex = next;
       _selectedId = null;
+      _multiIds.clear();
       _ensureMasthead(_page);
     });
   }
@@ -779,6 +803,373 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _selectedId = null;
       _project.touch();
     });
+  }
+
+  // ---- Corel/Word tools (designer_tools + word_features) ----------------
+
+  void _addShape(dt.ShapeDef def) {
+    final cascade = (_page.elements.length % 6) * 28.0;
+    final element = dt.makeShapeElement(
+      def,
+      x: _margin + cascade,
+      y: 360 + cascade,
+    );
+    element.zIndex = _page.elements.isEmpty
+        ? 0
+        : _page.elements.map((e) => e.zIndex).reduce(math.max) + 1;
+    _snapAndClamp(element);
+    setState(() {
+      _pushUndo();
+      _page.elements.add(element);
+      _selectedId = element.id;
+      _project.touch();
+    });
+  }
+
+  /// Align: multi-selection apne box se, akela element page se.
+  void _align(dt.AlignMode mode) {
+    final multi = _multiElements;
+    final targets = multi.length >= 2 ? multi : [?_selected];
+    if (targets.isEmpty) return;
+    if (targets.length == 1 && _isLocked(targets.first)) return;
+    setState(() {
+      _pushUndo();
+      dt.alignElements(
+        targets,
+        mode,
+        relativeTo: targets.length >= 2
+            ? null
+            : dt.PageRect(0, 0, _page.width, _page.height),
+      );
+      _project.touch();
+    });
+  }
+
+  void _distribute(dt.DistributeAxis axis) {
+    final multi = _multiElements;
+    if (multi.length < 3) return;
+    setState(() {
+      _pushUndo();
+      dt.distributeElements(multi, axis);
+      _project.touch();
+    });
+  }
+
+  void _groupSelected() {
+    final multi = _multiElements;
+    if (multi.length < 2) return;
+    setState(() {
+      _pushUndo();
+      dt.groupElements(multi);
+      _project.touch();
+    });
+    _snack('${multi.length} cheezen group ho gayin');
+  }
+
+  void _ungroupSelected() {
+    final e = _selected;
+    if (e == null) return;
+    final gid = dt.groupIdOf(e);
+    final targets = gid != null
+        ? dt.groupMembers(_page.elements, gid)
+        : _multiElements;
+    if (targets.isEmpty || targets.every((el) => dt.groupIdOf(el) == null)) {
+      return;
+    }
+    setState(() {
+      _pushUndo();
+      dt.ungroupElements(targets);
+      _project.touch();
+    });
+    _snack('Group khul gaya');
+  }
+
+  void _layerOp(dt.LayerOp op) {
+    final e = _selected;
+    if (e == null) return;
+    final sorted = dt.sortedByLayer(_page.elements);
+    final i = sorted.indexWhere((el) => el.id == e.id);
+    final atExtreme = switch (op) {
+      dt.LayerOp.bringForward || dt.LayerOp.toFront => i >= sorted.length - 1,
+      dt.LayerOp.sendBackward || dt.LayerOp.toBack => i <= 0,
+    };
+    if (i < 0 || atExtreme) return;
+    setState(() {
+      _pushUndo();
+      dt.reorderLayer(_page.elements, e.id, op);
+      _project.touch();
+    });
+  }
+
+  /// Hide/show: multi-selection chhup jati hai; akela element selected
+  /// rehta hai taake isi button se wapas show ho sake. Chhupi cheez
+  /// canvas/PDF mein nahi aati (visibleInLayerOrder).
+  void _toggleHidden() {
+    final multi = _multiElements;
+    if (multi.length >= 2) {
+      setState(() {
+        _pushUndo();
+        for (final e in multi) {
+          dt.setHidden(e, true);
+        }
+        _multiIds.clear();
+        _selectedId = null;
+        _project.touch();
+      });
+      _snack('${multi.length} cheezen chhup gayin — Show all se wapas');
+      return;
+    }
+    final e = _selected;
+    if (e == null) return;
+    setState(() {
+      _pushUndo();
+      dt.setHidden(e, !dt.isHidden(e));
+      _project.touch();
+    });
+  }
+
+  void _showAllHidden() {
+    final hidden = _page.elements.where(dt.isHidden).toList();
+    if (hidden.isEmpty) return;
+    setState(() {
+      _pushUndo();
+      for (final e in hidden) {
+        dt.setHidden(e, false);
+      }
+      _project.touch();
+    });
+    _snack('${hidden.length} chhupi cheezen wapas aa gayin');
+  }
+
+  void _applyGradientPreset(dt.GradientDef? preset) {
+    final e = _selected;
+    if (e == null || _isLocked(e)) return;
+    setState(() {
+      _pushUndo();
+      dt.applyGradient(e, preset);
+      _project.touch();
+    });
+  }
+
+  void _copyStyle() {
+    final e = _selected;
+    if (e == null) return;
+    setState(() => _copiedStyle = dt.extractStyle(e));
+    _snack('Style copy ho gaya — doosri cheez select kar ke Paste style');
+  }
+
+  void _pasteStyle() {
+    final e = _selected;
+    final style = _copiedStyle;
+    if (e == null || style == null || _isLocked(e)) return;
+    setState(() {
+      _pushUndo();
+      dt.applyStyle(e, style);
+      _project.touch();
+    });
+  }
+
+  /// Exact X/Y/W/H — number ya unit (120, 25mm, 2.5cm, 72pt).
+  void _applyNumeric(String field, String input) {
+    final e = _selected;
+    if (e == null || _isLocked(e)) return;
+    final v = dt.parseDimension(input);
+    if (v == null) {
+      _snack('Number samajh nahi aya — masalan 120 ya 25mm likhen');
+      return;
+    }
+    late dt.PlacementResult result;
+    setState(() {
+      _pushUndo();
+      result = dt.applyNumericPlacement(
+        e,
+        x: field == 'x' ? v : null,
+        y: field == 'y' ? v : null,
+        width: field == 'w' ? v : null,
+        height: field == 'h' ? v : null,
+        pageWidth: _page.width,
+        pageHeight: _page.height,
+        margin: _margin,
+      );
+      _project.touch();
+    });
+    if (result.wasCorrected) _snack(result.corrections.join(', '));
+  }
+
+  /// Master page: peshani + tagline + date/edition line + footer page
+  /// number. Date/footer text Word wale HeaderFooterGenerator se banta
+  /// hai; purana masthead badal jata hai (columns mehfooz rehte hain).
+  void _applyMasterPage() {
+    final columns = _columns;
+    setState(() {
+      _pushUndo();
+      _page.pageNumber = _pageIndex + 1;
+      _page.elements.removeWhere(
+        (e) => e.type == 'masthead' && e.extra['master'] != true,
+      );
+      final masters = dt.applyMaster(
+        _page,
+        newspaperName: _project.newspaperName,
+        tagline: _project.tagline,
+        dateText: wf.HeaderFooterGenerator.dateEditionText(_project),
+        margin: _margin,
+      );
+      for (final m in masters) {
+        if (m.extra['kind'] == 'peshani') m.extra['columns'] = columns;
+        if (m.extra['kind'] == 'page-number') {
+          m.text = wf.HeaderFooterGenerator.footerFor(
+            _project,
+            _pageIndex + 1,
+            _project.pages.length,
+          );
+        }
+      }
+      _selectedId = null;
+      _multiIds.clear();
+      _project.touch();
+    });
+    _snack('Master page lag gaya (peshani, date, page number)');
+  }
+
+  /// Print se pehle check: overflow, low-res photo, margin se bahar…
+  Future<void> _showPreflight() async {
+    final sizes = <String, (int, int)>{};
+    for (final e in _page.elements) {
+      if (e.type != 'image') continue;
+      final path = e.imagePath;
+      if (path == null || path.isEmpty) continue;
+      try {
+        final bytes = await File(path).readAsBytes();
+        final codec = await ui.instantiateImageCodec(bytes);
+        final frame = await codec.getNextFrame();
+        sizes[e.id] = (frame.image.width, frame.image.height);
+        frame.image.dispose();
+        codec.dispose();
+      } catch (_) {
+        // Photo parhi na jaye to DPI check chhor do, baqi check chale.
+      }
+    }
+    if (!mounted) return;
+    final issues = dt.preflightPage(
+      _page,
+      margin: _margin,
+      imagePixelSizes: sizes,
+    );
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Preflight check'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: issues.isEmpty
+              ? const Text('Koi masla nahi — page print ke liye tayyar hai.')
+              : ListView(
+                  shrinkWrap: true,
+                  children: [
+                    Text('${issues.length} masle mile:'),
+                    for (final issue in issues)
+                      ListTile(
+                        dense: true,
+                        leading: Icon(
+                          switch (issue.severity) {
+                            dt.PreflightSeverity.error => Icons.error,
+                            dt.PreflightSeverity.warning => Icons.warning_amber,
+                            dt.PreflightSeverity.info => Icons.info_outline,
+                          },
+                          color: switch (issue.severity) {
+                            dt.PreflightSeverity.error => Colors.red,
+                            dt.PreflightSeverity.warning => Colors.orange,
+                            dt.PreflightSeverity.info => Colors.blueGrey,
+                          },
+                        ),
+                        title: Text(issue.message),
+                        subtitle: Text(
+                          _page.elements
+                                  .where((e) => e.id == issue.elementId)
+                                  .map((e) => e.type)
+                                  .firstOrNull ??
+                              '',
+                        ),
+                        onTap: () {
+                          setState(() {
+                            _selectedId = issue.elementId;
+                            _activeTool = 'layout';
+                          });
+                          Navigator.pop(context);
+                        },
+                      ),
+                  ],
+                ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Band karein'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Page ki PNG/JPG tasveer: canvas RepaintBoundary se capture kar ke
+  /// app ke exports folder mein save (guides/selection nahi aate).
+  Future<void> _exportPageImage(wf.ExportImageFormat format) async {
+    if (_exportingImage) return;
+    setState(() {
+      _exportingImage = true;
+      _hideChromeForExport = true;
+    });
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final boundaryContext = _canvasKey.currentContext;
+      if (boundaryContext == null || !boundaryContext.mounted) {
+        throw StateError('Canvas nahi mila');
+      }
+      final boundary =
+          boundaryContext.findRenderObject()! as RenderRepaintBoundary;
+      final pixelRatio = (_page.width * 2 / boundary.size.width).clamp(
+        1.0,
+        4.0,
+      );
+      final image = await boundary.toImage(pixelRatio: pixelRatio);
+      final byteData = await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
+      final width = image.width;
+      final height = image.height;
+      image.dispose();
+      if (byteData == null) throw StateError('Tasveer nahi bani');
+      final bytes = wf.ImageExportHelper.encodeRgba(
+        width,
+        height,
+        byteData.buffer.asUint8List(
+          byteData.offsetInBytes,
+          byteData.lengthInBytes,
+        ),
+        format,
+      );
+      final docs = await getApplicationDocumentsDirectory();
+      final dir = Directory('${docs.path}/exports');
+      await dir.create(recursive: true);
+      final name = wf.ImageExportHelper.pageFilename(
+        newspaperTitle: _project.title,
+        pageNumber: _pageIndex + 1,
+        format: format,
+        date: DateTime.now(),
+      );
+      final file = File('${dir.path}/$name');
+      await file.writeAsBytes(bytes);
+      _snack('${format.extension.toUpperCase()} save ho gaya: ${file.path}');
+    } catch (err) {
+      _snack('Image export nahi hua: $err');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _exportingImage = false;
+          _hideChromeForExport = false;
+        });
+      }
+    }
   }
 
   Future<void> _editSelectedText() async {
@@ -1937,6 +2328,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                   'banner',
                   'masthead',
                   'table',
+                  'shape',
                 }.contains(selected.type) ||
                 _isLocked(selected))
             ? hint('Pehle page par koi text / headline box select karein')
@@ -2190,6 +2582,40 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               ],
             ),
           ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                ActionChip(
+                  avatar: const Icon(Icons.auto_stories_outlined, size: 18),
+                  label: const Text('Master page'),
+                  onPressed: _applyMasterPage,
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.fact_check_outlined, size: 18),
+                  label: const Text('Preflight check'),
+                  onPressed: _showPreflight,
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.image_outlined, size: 18),
+                  label: const Text('PNG export'),
+                  onPressed: _exportingImage
+                      ? null
+                      : () => _exportPageImage(wf.ExportImageFormat.png),
+                ),
+                const SizedBox(width: 6),
+                ActionChip(
+                  avatar: const Icon(Icons.photo_outlined, size: 18),
+                  label: const Text('JPG export'),
+                  onPressed: _exportingImage
+                      ? null
+                      : () => _exportPageImage(wf.ExportImageFormat.jpg),
+                ),
+              ],
+            ),
+          ),
           Row(
             children: [
               const Text('Columns'),
@@ -2276,6 +2702,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
 
   Widget _buildToolsBar(BuildContext context, PageElement? selected) {
     final locked = selected != null && _isLocked(selected);
+    final multi = _multiElements;
+    final hiddenCount = _page.elements.where(dt.isHidden).length;
+    final selectedHidden = selected != null && dt.isHidden(selected);
     final canWrap =
         selected != null &&
         !locked &&
@@ -2411,6 +2840,273 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               ],
             ),
           ),
+        // Shapes library (Corel): tap karte hi page par lag jata hai.
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Row(
+            children: [
+              const Text('Shapes:'),
+              const SizedBox(width: 8),
+              for (final def in dt.shapesLibrary)
+                chip(def.label, switch (def.kind) {
+                  dt.ShapeKind.rectangle => Icons.crop_square,
+                  dt.ShapeKind.circle => Icons.circle_outlined,
+                  dt.ShapeKind.star => Icons.star_outline,
+                  dt.ShapeKind.arrow => Icons.arrow_forward,
+                  dt.ShapeKind.ribbon => Icons.flag_outlined,
+                  dt.ShapeKind.line => Icons.horizontal_rule,
+                }, () => _addShape(def)),
+            ],
+          ),
+        ),
+        // Align (akela = page se, multi = selection se), layers, hide.
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Row(
+            children: [
+              Text(multi.length >= 2 ? 'Align (selection):' : 'Align (page):'),
+              for (final (mode, icon, tip) in const [
+                (dt.AlignMode.left, Icons.align_horizontal_left, 'Left'),
+                (dt.AlignMode.centerH, Icons.align_horizontal_center, 'Centre'),
+                (dt.AlignMode.right, Icons.align_horizontal_right, 'Right'),
+                (dt.AlignMode.top, Icons.align_vertical_top, 'Top'),
+                (dt.AlignMode.middle, Icons.align_vertical_center, 'Middle'),
+                (dt.AlignMode.bottom, Icons.align_vertical_bottom, 'Bottom'),
+              ])
+                IconButton(
+                  tooltip: tip,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(icon, size: 20),
+                  onPressed:
+                      (multi.length >= 2 || (selected != null && !locked))
+                      ? () => _align(mode)
+                      : null,
+                ),
+              const SizedBox(width: 8),
+              const Text('Layer:'),
+              for (final (op, icon, tip) in const [
+                (dt.LayerOp.bringForward, Icons.keyboard_arrow_up, 'Aage'),
+                (dt.LayerOp.sendBackward, Icons.keyboard_arrow_down, 'Peeche'),
+                (dt.LayerOp.toFront, Icons.vertical_align_top, 'Sab se aage'),
+                (
+                  dt.LayerOp.toBack,
+                  Icons.vertical_align_bottom,
+                  'Sab se peeche',
+                ),
+              ])
+                IconButton(
+                  tooltip: tip,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(icon, size: 20),
+                  onPressed: selected == null ? null : () => _layerOp(op),
+                ),
+              const SizedBox(width: 8),
+              chip(
+                selectedHidden
+                    ? 'Show'
+                    : (multi.length >= 2 ? 'Hide (${multi.length})' : 'Hide'),
+                selectedHidden ? Icons.visibility : Icons.visibility_off,
+                (selected != null || multi.length >= 2) ? _toggleHidden : null,
+                active: selectedHidden,
+              ),
+              if (hiddenCount > 0)
+                chip(
+                  'Show all ($hiddenCount)',
+                  Icons.visibility_outlined,
+                  _showAllHidden,
+                ),
+            ],
+          ),
+        ),
+        // Multi-select, group/ungroup, distribute.
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Row(
+            children: [
+              chip(
+                'Multi-select',
+                Icons.select_all,
+                () => setState(() {
+                  _multiSelect = !_multiSelect;
+                  if (_multiSelect) {
+                    if (selected != null) _multiIds.add(selected.id);
+                  } else {
+                    _multiIds.clear();
+                  }
+                }),
+                active: _multiSelect,
+              ),
+              if (_multiSelect)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: Text(
+                    '${multi.length} selected — page par tap kar ke chunein',
+                  ),
+                ),
+              chip(
+                'Group',
+                Icons.workspaces_outline,
+                multi.length >= 2 ? _groupSelected : null,
+              ),
+              chip(
+                'Ungroup',
+                Icons.call_split,
+                selected != null &&
+                        (dt.groupIdOf(selected) != null || multi.length >= 2)
+                    ? _ungroupSelected
+                    : null,
+              ),
+              chip(
+                'Distribute ↔',
+                Icons.horizontal_distribute,
+                multi.length >= 3
+                    ? () => _distribute(dt.DistributeAxis.horizontal)
+                    : null,
+              ),
+              chip(
+                'Distribute ↕',
+                Icons.vertical_distribute,
+                multi.length >= 3
+                    ? () => _distribute(dt.DistributeAxis.vertical)
+                    : null,
+              ),
+            ],
+          ),
+        ),
+        // Opacity slider.
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            children: [
+              const Text('Opacity'),
+              Expanded(
+                child: Slider(
+                  value: selected == null ? 1 : dt.opacityOf(selected),
+                  min: 0,
+                  max: 1,
+                  divisions: 20,
+                  onChangeStart: selected == null || locked
+                      ? null
+                      : (_) {
+                          if (!_opacitySnapshotTaken) {
+                            _pushUndo();
+                            _opacitySnapshotTaken = true;
+                          }
+                        },
+                  onChanged: selected == null || locked
+                      ? null
+                      : (v) => setState(() {
+                          dt.setOpacity(selected, v);
+                          _project.touch();
+                        }),
+                  onChangeEnd: (_) => _opacitySnapshotTaken = false,
+                ),
+              ),
+              Text(
+                selected == null
+                    ? '—'
+                    : '${(dt.opacityOf(selected) * 100).round()}%',
+              ),
+            ],
+          ),
+        ),
+        // Gradient presets + copy/paste style.
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          child: Row(
+            children: [
+              const Text('Gradient:'),
+              const SizedBox(width: 8),
+              chip(
+                'None',
+                Icons.block,
+                selected != null && !locked
+                    ? () => _applyGradientPreset(null)
+                    : null,
+                active: selected != null && dt.gradientOf(selected) == null,
+              ),
+              for (final preset in dt.gradientPresets)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: FilterChip(
+                    avatar: Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(4),
+                        gradient: LinearGradient(
+                          colors: [for (final c in preset.colors) Color(c)],
+                          stops: preset.stops,
+                        ),
+                      ),
+                    ),
+                    label: Text(preset.name),
+                    selected:
+                        selected != null &&
+                        dt.gradientOf(selected)?.name == preset.name,
+                    onSelected: selected == null || locked
+                        ? null
+                        : (_) => _applyGradientPreset(preset),
+                  ),
+                ),
+              chip(
+                'Copy style',
+                Icons.format_paint_outlined,
+                selected == null ? null : _copyStyle,
+              ),
+              chip(
+                'Paste style',
+                Icons.content_paste,
+                selected != null && _copiedStyle != null && !locked
+                    ? _pasteStyle
+                    : null,
+              ),
+            ],
+          ),
+        ),
+        // Exact X/Y/W/H (120 ya 25mm, Enter dabayein).
+        if (selected != null)
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Row(
+              children: [
+                for (final (label, field, value) in [
+                  ('X', 'x', selected.x),
+                  ('Y', 'y', selected.y),
+                  ('W', 'w', selected.width),
+                  ('H', 'h', selected.height),
+                ]) ...[
+                  SizedBox(
+                    width: 92,
+                    child: TextFormField(
+                      key: ValueKey(
+                        'num-${selected.id}-$field-'
+                        '${value.toStringAsFixed(1)}',
+                      ),
+                      initialValue: value == value.roundToDouble()
+                          ? '${value.round()}'
+                          : value.toStringAsFixed(1),
+                      enabled: !locked,
+                      decoration: InputDecoration(
+                        labelText: label,
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                      ),
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (v) => _applyNumeric(field, v),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                const Text('120 ya 25mm likh kar Enter'),
+              ],
+            ),
+          ),
       ],
     );
   }
@@ -2418,7 +3114,14 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   /// Selected text box ka direct font panel (InPage character panel):
   /// size, font, colour, alignment, line height, bold.
   Widget _buildFontPanel(BuildContext context, PageElement? selected) {
-    const textTypes = {'text', 'headline', 'banner', 'masthead', 'table'};
+    const textTypes = {
+      'text',
+      'headline',
+      'banner',
+      'masthead',
+      'table',
+      'shape',
+    };
     if (selected == null ||
         !textTypes.contains(selected.type) ||
         _isLocked(selected)) {
@@ -2452,6 +3155,27 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Word paragraph styles: ek tap se pura style lag jata hai.
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  const Text('Style:'),
+                  const SizedBox(width: 6),
+                  for (final style in wf.ParagraphStyles.all.where(
+                    (s) => s.id != wf.ParagraphStyleId.sidebar,
+                  )) ...[
+                    ChoiceChip(
+                      label: Text(style.name),
+                      selected: e.extra['paragraphStyle'] == style.id.name,
+                      onSelected: (_) =>
+                          mutate(() => wf.ParagraphStyles.apply(style.id, e)),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                ],
+              ),
+            ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -2692,89 +3416,100 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     double scale,
   ) {
     final page = _page;
-    return Material(
-      color: Colors.white,
-      elevation: 4,
-      child: SizedBox(
-        width: canvasWidth,
-        height: canvasHeight,
-        child: Stack(
-          clipBehavior: Clip.hardEdge,
-          children: [
-            // Tap empty canvas to deselect.
-            Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => _selectedId = null),
+    final hasMasterFooter = page.elements.any(
+      (e) => e.extra['master'] == true && e.extra['kind'] == 'page-number',
+    );
+    return RepaintBoundary(
+      key: _canvasKey,
+      child: Material(
+        color: Color(page.backgroundColorValue),
+        elevation: 4,
+        child: SizedBox(
+          width: canvasWidth,
+          height: canvasHeight,
+          child: Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              // Tap empty canvas to deselect.
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() {
+                    _selectedId = null;
+                    _multiIds.clear();
+                  }),
+                ),
               ),
-            ),
-            // Column guides.
-            Positioned.fill(
-              child: IgnorePointer(
-                child: CustomPaint(
-                  painter: _ColumnGuidesPainter(
-                    columns: _columns,
-                    pageWidth: page.width,
-                    pageHeight: page.height,
-                    margin: _margin,
-                    scale: scale,
-                    color: Theme.of(context).colorScheme.primary,
+              // Column guides (PNG/JPG export mein nahi aate).
+              if (!_hideChromeForExport)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: _ColumnGuidesPainter(
+                        columns: _columns,
+                        pageWidth: page.width,
+                        pageHeight: page.height,
+                        margin: _margin,
+                        scale: scale,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            for (final element in ([
-              ...page.elements,
-            ]..sort((a, b) => a.zIndex.compareTo(b.zIndex))))
-              _buildElement(context, element, scale),
-            // Fixed page-number footer.
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 6 * scale + 2,
-              child: IgnorePointer(
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Padding(
-                      padding: EdgeInsets.only(left: _margin * scale),
-                      child: Text(
-                        _project.title,
-                        style: TextStyle(
-                          fontSize: math.max(8, 15 * scale),
-                          color: Colors.black54,
+              // Hidden elements canvas par nahi dikhte.
+              for (final element in dt.visibleInLayerOrder(page.elements))
+                _buildElement(context, element, scale),
+              // Fixed page-number footer (master footer ho to wohi kaafi).
+              if (!_hideChromeForExport && !hasMasterFooter)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 6 * scale + 2,
+                  child: IgnorePointer(
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.only(left: _margin * scale),
+                          child: Text(
+                            _project.title,
+                            style: TextStyle(
+                              fontSize: math.max(8, 15 * scale),
+                              color: Colors.black54,
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    Text(
-                      'Page ${_pageIndex + 1} of ${_project.pages.length}',
-                      style: TextStyle(
-                        fontSize: math.max(8, 15 * scale),
-                        color: Colors.black54,
-                      ),
-                    ),
-                    Padding(
-                      padding: EdgeInsets.only(right: _margin * scale),
-                      child: Text(
-                        _isA3 ? 'A3' : 'A4',
-                        style: TextStyle(
-                          fontSize: math.max(8, 15 * scale),
-                          color: Colors.black54,
+                        Text(
+                          'Page ${_pageIndex + 1} of ${_project.pages.length}',
+                          style: TextStyle(
+                            fontSize: math.max(8, 15 * scale),
+                            color: Colors.black54,
+                          ),
                         ),
-                      ),
+                        Padding(
+                          padding: EdgeInsets.only(right: _margin * scale),
+                          child: Text(
+                            _isA3 ? 'A3' : 'A4',
+                            style: TextStyle(
+                              fontSize: math.max(8, 15 * scale),
+                              color: Colors.black54,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
   }
 
   Widget _buildElement(BuildContext context, PageElement e, double scale) {
-    final isSelected = e.id == _selectedId;
+    final isPrimary = e.id == _selectedId;
+    final isSelected = _isChosen(e);
     final locked = _isLocked(e);
     final scheme = Theme.of(context).colorScheme;
     return Positioned(
@@ -2786,13 +3521,31 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         behavior: HitTestBehavior.opaque,
         onPointerDown: (event) {
           setState(() {
-            _selectedId = e.id;
             _interacting = true;
             _dragSnapshotTaken = false;
+            if (_multiSelect) {
+              // Tap = select/unselect; group ke saathi saath chunte hain.
+              final mates = dt.expandSelectionToGroups(_page.elements, [e]);
+              if (_multiIds.contains(e.id)) {
+                _multiIds.removeAll(mates.map((m) => m.id));
+                _dragIds = {};
+                if (_selectedId == e.id) {
+                  _selectedId = _multiIds.isEmpty ? null : _multiIds.last;
+                }
+              } else {
+                _multiIds.addAll(mates.map((m) => m.id));
+                _selectedId = e.id;
+                _dragIds = {..._multiIds};
+              }
+            } else {
+              _selectedId = e.id;
+              _dragIds = {e.id};
+            }
           });
           // Photo tool mein selected photo par ungli = crop pan/pinch,
           // box move nahi hota.
-          if (_activeTool == 'photo' &&
+          if (!_multiSelect &&
+              _activeTool == 'photo' &&
               e.type == 'image' &&
               !locked &&
               (e.imagePath?.isNotEmpty ?? false)) {
@@ -2832,9 +3585,28 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             });
             return;
           }
+          if (_multiSelect && _dragIds.isEmpty) return;
           if (!_dragSnapshotTaken) {
             _pushUndo();
             _dragSnapshotTaken = true;
+          }
+          if (_multiSelect && _dragIds.length > 1) {
+            // Poora group/selection ek saath hilta hai, page ke andar.
+            final members = _page.elements
+                .where((el) => _dragIds.contains(el.id) && !_isLocked(el))
+                .toList();
+            final bounds = dt.boundsOf(members);
+            if (bounds == null) return;
+            var dx = event.delta.dx / scale;
+            var dy = event.delta.dy / scale;
+            final minDx = _margin - bounds.x;
+            final maxDx = _page.width - _margin - bounds.right;
+            final minDy = _margin - bounds.y;
+            final maxDy = _page.height - _margin - bounds.bottom;
+            dx = minDx <= maxDx ? dx.clamp(minDx, maxDx) : 0;
+            dy = minDy <= maxDy ? dy.clamp(minDy, maxDy) : 0;
+            setState(() => dt.moveGroup(members, dx, dy));
+            return;
           }
           setState(() {
             final p = clampInsideSafeBorder(
@@ -2854,7 +3626,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           _cropPointers.remove(event.pointer);
           if (_cropPointers.isEmpty) _interacting = false;
           if (!locked && _dragSnapshotTaken) {
-            if (e.type != 'image' || _activeTool != 'photo') {
+            if (!_multiSelect &&
+                (e.type != 'image' || _activeTool != 'photo')) {
               // Chhorne par box khud column line/margin mein fit ho jata hai.
               _snapAndClamp(e);
             }
@@ -2866,7 +3639,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           _interacting = false;
         }),
         child: GestureDetector(
-          onDoubleTap: locked
+          onDoubleTap: locked || _multiSelect
               ? null
               : (e.type == 'image' &&
                         (e.imagePath == null || e.imagePath!.isEmpty)
@@ -2880,20 +3653,23 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 Positioned.fill(
                   child: Container(
                     decoration: BoxDecoration(
-                      border: isSelected
+                      border: isSelected && !_hideChromeForExport
                           ? Border.all(color: scheme.primary, width: 1.6)
                           : null,
                     ),
-                    child: _elementContent(context, e, scale),
+                    child: Opacity(
+                      opacity: dt.opacityOf(e),
+                      child: _elementContent(context, e, scale),
+                    ),
                   ),
                 ),
-                if (locked)
+                if (locked && !_hideChromeForExport)
                   Positioned(
                     top: 2,
                     right: 2,
                     child: Icon(Icons.lock, size: 14, color: scheme.primary),
                   ),
-                if (isSelected && _cropMode)
+                if (isPrimary && _cropMode && !_hideChromeForExport)
                   Positioned(
                     left: 4,
                     top: 4,
@@ -2929,7 +3705,10 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                       ),
                     ),
                   ),
-                if (isSelected && !locked)
+                if (isPrimary &&
+                    !locked &&
+                    !_multiSelect &&
+                    !_hideChromeForExport)
                   Positioned(
                     right: -15,
                     bottom: -15,
@@ -2944,7 +3723,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                       },
                       onPointerMove: (event) {
                         setState(() {
-                          final minH = e.type == 'line' ? 3.0 : 24.0;
+                          final minH =
+                              e.type == 'line' ||
+                                  dt.shapeKindOf(e) == dt.ShapeKind.line
+                              ? 3.0
+                              : 24.0;
                           e.width = (e.width + event.delta.dx / scale).clamp(
                             40,
                             math.max(40, _page.width - _margin - e.x),
@@ -3025,8 +3808,19 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   BoxDecoration _presetDecoration(PageElement e, double scale, {Color? color}) {
     final preset = borderPresetOf(e);
     final shape = e.type == 'image' ? shapeOf(e) : 'rect';
+    // Gradient fill (photo par nahi, baqi boxon par).
+    final gradientDef = e.type == 'image' ? null : dt.gradientOf(e);
+    final (gdx, gdy) = gradientDef?.direction ?? (0.0, 1.0);
     return BoxDecoration(
-      color: color,
+      color: gradientDef == null ? color : null,
+      gradient: gradientDef == null
+          ? null
+          : LinearGradient(
+              begin: Alignment(-gdx, -gdy),
+              end: Alignment(gdx, gdy),
+              colors: [for (final c in gradientDef.colors) Color(c)],
+              stops: gradientDef.stops,
+            ),
       shape: shape == 'oval' ? BoxShape.circle : BoxShape.rectangle,
       borderRadius: shape == 'rounded'
           ? BorderRadius.circular(22 * scale)
@@ -3133,14 +3927,19 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           'Dec',
         ];
         final banner = e.extra['banner']?.toString() ?? _project.tagline;
-        final dateLine = [
-          if (banner.isNotEmpty) banner,
-          '${now.day} ${months[now.month - 1]} ${now.year}',
-          if (_project.edition.isNotEmpty) _project.edition,
-          if (_project.issueNumber.isNotEmpty) 'شمارہ ${_project.issueNumber}',
-          if (_project.price.isNotEmpty) _project.price,
-          _isA3 ? 'A3' : 'A4',
-        ].join(' • ');
+        // Master peshani ke neeche tagline/date alag elements hain,
+        // is liye box ke andar sirf naam dikhta hai.
+        final dateLine = e.extra['master'] == true
+            ? ''
+            : [
+                if (banner.isNotEmpty) banner,
+                '${now.day} ${months[now.month - 1]} ${now.year}',
+                if (_project.edition.isNotEmpty) _project.edition,
+                if (_project.issueNumber.isNotEmpty)
+                  'شمارہ ${_project.issueNumber}',
+                if (_project.price.isNotEmpty) _project.price,
+                _isA3 ? 'A3' : 'A4',
+              ].join(' • ');
         final fg = Color(e.colorValue);
         return Container(
           decoration: _presetDecoration(
@@ -3165,18 +3964,19 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                   align: TextAlign.center,
                 ),
               ),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  dateLine,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: math.max(7, 17 * scale),
-                    fontWeight: FontWeight.w600,
-                    color: fg,
+              if (dateLine.isNotEmpty)
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    dateLine,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: math.max(7, 17 * scale),
+                      fontWeight: FontWeight.w600,
+                      color: fg,
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         );
@@ -3324,12 +4124,41 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           ),
           child: photoChild,
         );
+      case 'shape':
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            CustomPaint(painter: _ShapePainter(e, scale)),
+            if (e.text.trim().isNotEmpty)
+              Center(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 8 * scale),
+                  child: _elementStyle(
+                    e,
+                    scale,
+                  ).buildText(e.text, align: TextAlign.center),
+                ),
+              ),
+          ],
+        );
       case 'line':
+        final lineGradient = dt.gradientOf(e);
+        final (ldx, ldy) = lineGradient?.direction ?? (0.0, 1.0);
         return Align(
           alignment: Alignment.center,
           child: Container(
             height: math.max(1.5, e.height * scale),
-            color: Color(e.colorValue),
+            decoration: BoxDecoration(
+              color: lineGradient == null ? Color(e.colorValue) : null,
+              gradient: lineGradient == null
+                  ? null
+                  : LinearGradient(
+                      begin: Alignment(-ldx, -ldy),
+                      end: Alignment(ldx, ldy),
+                      colors: [for (final c in lineGradient.colors) Color(c)],
+                      stops: lineGradient.stops,
+                    ),
+            ),
           ),
         );
       case 'banner':
@@ -3440,7 +4269,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             child: Stack(
               children: [
                 Positioned.fill(child: body),
-                if (linkedOverflow(_project, e))
+                if (!_hideChromeForExport && linkedOverflow(_project, e))
                   Positioned(
                     left: 2,
                     bottom: 2,
@@ -3462,6 +4291,115 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         );
     }
   }
+}
+
+/// `type:'shape'` renderer: polygon points box mein scale, circle
+/// ellipse, gradient/solid fill, stroke, shadow. Values snapshot kar
+/// ke rakhta hai taake mutable element badalne par repaint ho.
+class _ShapePainter extends CustomPainter {
+  _ShapePainter(PageElement e, this.scale)
+    : kind = dt.shapeKindOf(e) ?? dt.ShapeKind.rectangle,
+      fillColor = e.backgroundColorValue ?? 0xFF14532D,
+      strokeColor = e.colorValue,
+      strokeWidth = (e.extra['strokeWidth'] as num?)?.toDouble() ?? 0,
+      gradient = dt.gradientOf(e),
+      shadowBlur = (e.extra['shadowBlur'] as num?)?.toDouble() ?? 0,
+      shadowDx = (e.extra['shadowDx'] as num?)?.toDouble() ?? 0,
+      shadowDy = (e.extra['shadowDy'] as num?)?.toDouble() ?? 0,
+      shadowColor =
+          (e.extra['shadowColorValue'] as num?)?.toInt() ?? 0x66000000;
+
+  final dt.ShapeKind kind;
+  final double scale;
+  final int fillColor;
+  final int strokeColor;
+  final double strokeWidth;
+  final dt.GradientDef? gradient;
+  final double shadowBlur, shadowDx, shadowDy;
+  final int shadowColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final def = dt.shapeDefOf(kind);
+    final stroke = strokeWidth * scale;
+    final inset = stroke / 2;
+    final rect = Rect.fromLTWH(
+      inset,
+      inset,
+      math.max(0, size.width - stroke),
+      math.max(0, size.height - stroke),
+    );
+    final Path path;
+    if (def.isEllipse) {
+      path = Path()..addOval(rect);
+    } else if (def.points.isEmpty) {
+      path = Path()..addRect(rect);
+    } else {
+      path = Path();
+      for (var i = 0; i < def.points.length; i++) {
+        final (px, py) = def.points[i];
+        final x = rect.left + px * rect.width;
+        final y = rect.top + py * rect.height;
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      path.close();
+    }
+    if (shadowBlur > 0 || shadowDx != 0 || shadowDy != 0) {
+      canvas.save();
+      canvas.translate(shadowDx * scale, shadowDy * scale);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = Color(shadowColor)
+          ..maskFilter = shadowBlur > 0
+              ? MaskFilter.blur(BlurStyle.normal, shadowBlur * scale)
+              : null,
+      );
+      canvas.restore();
+    }
+    final fill = Paint();
+    final g = gradient;
+    if (g != null) {
+      final (dx, dy) = g.direction;
+      fill.shader = LinearGradient(
+        begin: Alignment(-dx, -dy),
+        end: Alignment(dx, dy),
+        colors: [for (final c in g.colors) Color(c)],
+        stops: g.stops,
+      ).createShader(rect);
+    } else {
+      fill.color = Color(fillColor);
+    }
+    canvas.drawPath(path, fill);
+    if (stroke > 0) {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..color = Color(strokeColor),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ShapePainter old) =>
+      old.kind != kind ||
+      old.scale != scale ||
+      old.fillColor != fillColor ||
+      old.strokeColor != strokeColor ||
+      old.strokeWidth != strokeWidth ||
+      old.shadowBlur != shadowBlur ||
+      old.shadowDx != shadowDx ||
+      old.shadowDy != shadowDy ||
+      old.shadowColor != shadowColor ||
+      old.gradient?.colors.join(',') != gradient?.colors.join(',') ||
+      old.gradient?.stops.join(',') != gradient?.stops.join(',') ||
+      old.gradient?.angleDeg != gradient?.angleDeg;
 }
 
 class _ColumnGuidesPainter extends CustomPainter {

@@ -11,6 +11,7 @@ import 'page_designer_screen.dart';
 import 'page_manager_screen.dart';
 import 'pdf_export_screen.dart';
 import 'photo_studio_screen.dart';
+import 'pro_tools_screen.dart';
 import 'settings_screen.dart';
 import 'templates_screen.dart';
 import 'urdu_composing_screen.dart';
@@ -214,6 +215,12 @@ class _HomeScreenState extends State<HomeScreen> {
         'Masthead Maker',
         'Peshani / logo design',
         () => _openModule((p) => MastheadMakerScreen(project: p)),
+      ),
+      (
+        Icons.handyman_outlined,
+        'Pro Tools',
+        'Photo Desk, AI models, Urdu tools, translate',
+        () => _openModule((p) => ProToolsScreen(project: p)),
       ),
       (
         Icons.picture_as_pdf,
