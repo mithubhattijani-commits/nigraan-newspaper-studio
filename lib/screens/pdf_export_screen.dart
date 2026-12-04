@@ -7,6 +7,7 @@ import 'package:printing/printing.dart';
 import '../models/project.dart';
 import '../services/pdf_export_service.dart';
 import '../services/text_style_presets.dart';
+import '../services/unity_ads_service.dart';
 import '../services/word_features_service.dart' as wf;
 
 /// PDF export: exact page layout (every element at its saved position,
@@ -206,6 +207,9 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
       final bytes = await _buildPdf();
       await Printing.sharePdf(bytes: bytes, filename: _filename);
       if (mounted) setState(() => _status = 'PDF share sheet khul gayi.');
+      // Kaam ho gaya, ab capped interstitial (fail-soft; share
+      // kabhi block nahi hota).
+      UnityAdsService.maybeShowPdfInterstitial();
     } catch (e) {
       if (mounted) setState(() => _status = 'PDF nahi ban saki: $e');
     } finally {

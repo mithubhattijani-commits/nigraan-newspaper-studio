@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/project.dart';
 import '../services/project_storage.dart';
 import '../services/remote_config.dart';
+import '../services/unity_ads_service.dart';
 import '../services/update_service.dart';
 import 'ai_generator_screen.dart';
 import 'cutting_maker_screen.dart';
@@ -44,6 +45,9 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     _reload();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // App-open interstitial (capped, fail-soft; placeholder IDs
+      // par kuch nahi hota).
+      UnityAdsService.showAppOpenInterstitial();
       final cached = await RemoteConfigService.loadCached();
       if (mounted) setState(() => _remote = cached);
       final fresh = await RemoteConfigService.refresh();
@@ -632,6 +636,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+      // Unity banner Home ke neeche; load na ho / IDs placeholder
+      // hon to zero-height (koi khali jagah nahi).
+      bottomNavigationBar: const UnityBannerAdWidget(),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(

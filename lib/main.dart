@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'screens/home_screen.dart';
+import 'services/unity_ads_service.dart';
 import 'theme/app_theme.dart';
 
 void main() {
@@ -10,6 +11,9 @@ void main() {
     () {
       WidgetsFlutterBinding.ensureInitialized();
       FlutterError.onError = FlutterError.presentError;
+      // Unity Ads: fail-soft, startup block nahi karta. Placeholder
+      // IDs par no-op hai (lib/config/ads_config.dart dekhen).
+      unawaited(UnityAdsService.init());
       runApp(const NigraanNewspaperStudioApp());
     },
     (error, stack) {
