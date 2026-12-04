@@ -24,7 +24,9 @@ void main() {
 
     expect(find.text('Nigraan Newspaper Studio'), findsOneWidget);
     expect(find.byIcon(Icons.language), findsOneWidget);
-    expect(find.text('Tools'), findsOneWidget);
+    expect(find.text('Write / paste news'), findsOneWidget);
+    expect(find.text('Add a photo'), findsOneWidget);
+    expect(find.text('Design page / PDF'), findsOneWidget);
     for (final label in [
       'Write News',
       'Urdu Composing',

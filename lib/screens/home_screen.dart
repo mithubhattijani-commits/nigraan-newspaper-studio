@@ -212,62 +212,72 @@ class _HomeScreenState extends State<HomeScreen> {
     } catch (_) {}
   }
 
-  List<(IconData, String, VoidCallback)> get _tools => [
+  List<(IconData, String, String, VoidCallback)> get _tools => [
     (
       Icons.auto_awesome,
       'write_news',
+      'write_news_desc',
       () => _openStep(1, (p) => AiGeneratorScreen(project: p)),
     ),
     (
       Icons.translate,
       'urdu_composing',
+      'urdu_composing_desc',
       () => _openStep(1, (p) => UrduComposingScreen(project: p)),
     ),
     (
       Icons.photo_library,
       'add_photo',
+      'add_photo_desc',
       () => _openStep(2, (p) => PhotoStudioScreen(project: p)),
     ),
     (
       Icons.dashboard_customize,
       'page_designer',
+      'page_designer_desc',
       () => _openStep(3, (p) => PageDesignerScreen(project: p)),
     ),
     (
       Icons.view_quilt,
       'templates',
+      'templates_desc',
       () => _openModule((p) => TemplatesScreen(project: p)),
     ),
     (
       Icons.title,
       'headline_style',
+      'headline_style_desc',
       () => _openModule((p) => HeadlineDesignerScreen(project: p)),
     ),
     (
       Icons.newspaper,
       'masthead_maker',
+      'masthead_maker_desc',
       () => _openModule((p) => MastheadMakerScreen(project: p)),
     ),
     (
       Icons.picture_as_pdf,
       'pdf_export',
+      'pdf_export_desc',
       () => _openStep(3, (p) => PdfExportScreen(project: p)),
     ),
     (
       Icons.content_cut,
       'newspaper_cutting',
+      'newspaper_cutting_desc',
       () => _openModule((p) => CuttingMakerScreen(project: p)),
     ),
     (
       Icons.handyman_outlined,
       'pro_tools',
+      'pro_tools_desc',
       () => _openModule((p) => ProToolsScreen(project: p)),
     ),
-    (Icons.folder_open, 'my_projects', _openProjects),
-    (Icons.settings, 'settings', _openSettings),
+    (Icons.folder_open, 'my_projects', 'my_projects_desc', _openProjects),
+    (Icons.settings, 'settings', 'settings_desc', _openSettings),
   ];
 
-  Widget _toolsGrid(List<(IconData, String, VoidCallback)> tools) {
+  Widget _toolsGrid(List<(IconData, String, String, VoidCallback)> tools) {
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -275,7 +285,7 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisCount: 2,
         mainAxisSpacing: 12,
         crossAxisSpacing: 12,
-        childAspectRatio: 1.6,
+        childAspectRatio: 1.35,
       ),
       itemCount: tools.length,
       itemBuilder: (context, i) {
@@ -283,7 +293,7 @@ class _HomeScreenState extends State<HomeScreen> {
         return Card(
           color: Colors.white,
           child: InkWell(
-            onTap: tool.$3,
+            onTap: tool.$4,
             borderRadius: BorderRadius.circular(14),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -295,7 +305,23 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: Text(
                     context.tr(tool.$2),
                     textAlign: TextAlign.center,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      color: Colors.black,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    context.tr(tool.$3),
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFF444444),
+                      fontSize: 12,
+                    ),
                   ),
                 ),
               ],
@@ -375,61 +401,39 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Card(
-                  color: _red,
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.newspaper,
-                          color: Colors.amber,
-                          size: 36,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                context.tr('current_project'),
-                                style: const TextStyle(color: Colors.white70),
-                              ),
-                              Text(
-                                _current?.title ?? context.tr('no_project'),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              Text(
-                                _current == null
-                                    ? context.tr('no_project_hint')
-                                    : '${_current!.pages.length} page(s) • ${_current!.date}',
-                                style: const TextStyle(color: Colors.white70),
-                              ),
-                            ],
-                          ),
-                        ),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.white,
-                            foregroundColor: _red,
-                          ),
-                          onPressed: () => setState(() => _tab = 2),
-                          child: Text(context.tr('open')),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  context.tr('tools'),
-                  style: Theme.of(context).textTheme.titleLarge,
+                _stepCard(
+                  step: 1,
+                  icon: Icons.auto_awesome,
+                  titleKey: 'step1_title',
+                  subtitleKey: 'step1_subtitle',
+                  onTap: () =>
+                      _openStep(1, (p) => AiGeneratorScreen(project: p)),
+                  smallKey: 'step1_small',
+                  onSmallTap: () =>
+                      _openStep(1, (p) => UrduComposingScreen(project: p)),
                 ),
                 const SizedBox(height: 12),
+                _stepCard(
+                  step: 2,
+                  icon: Icons.photo_library,
+                  titleKey: 'step2_title',
+                  subtitleKey: 'step2_subtitle',
+                  onTap: () =>
+                      _openStep(2, (p) => PhotoStudioScreen(project: p)),
+                ),
+                const SizedBox(height: 12),
+                _stepCard(
+                  step: 3,
+                  icon: Icons.dashboard_customize,
+                  titleKey: 'step3_title',
+                  subtitleKey: 'step3_subtitle',
+                  onTap: () =>
+                      _openStep(3, (p) => PageDesignerScreen(project: p)),
+                  smallKey: 'step3_small',
+                  onSmallTap: () =>
+                      _openStep(3, (p) => PdfExportScreen(project: p)),
+                ),
+                const SizedBox(height: 16),
                 _toolsGrid(_tools),
                 const SizedBox(height: 20),
                 Row(
@@ -512,13 +516,15 @@ class _HomeScreenState extends State<HomeScreen> {
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
-                            color: suggested ? Colors.white : null,
+                            color: suggested ? Colors.white : Colors.black,
                           ),
                         ),
                         Text(
                           context.tr(subtitleKey),
                           style: TextStyle(
-                            color: suggested ? Colors.white70 : Colors.grey,
+                            color: suggested
+                                ? Colors.white70
+                                : const Color(0xFF444444),
                           ),
                         ),
                       ],
@@ -617,14 +623,20 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         const SizedBox(height: 16),
         _toolsGrid([
-          (Icons.add_circle, 'new_newspaper', _newNewspaper),
-          (Icons.folder_open, 'my_projects', _openProjects),
+          (
+            Icons.add_circle,
+            'new_newspaper',
+            'new_newspaper_desc',
+            _newNewspaper,
+          ),
+          (Icons.folder_open, 'my_projects', 'my_projects_desc', _openProjects),
           (
             Icons.library_books,
             'page_manager',
+            'page_manager_desc',
             () => _openModule((p) => PageManagerScreen(project: p)),
           ),
-          (Icons.settings, 'settings', _openSettings),
+          (Icons.settings, 'settings', 'settings_desc', _openSettings),
         ]),
         const SizedBox(height: 20),
         Text(
@@ -654,21 +666,25 @@ class _HomeScreenState extends State<HomeScreen> {
           (
             Icons.picture_as_pdf,
             'pdf_export',
+            'pdf_export_desc',
             () => _openStep(3, (p) => PdfExportScreen(project: p)),
           ),
           (
             Icons.content_cut,
             'newspaper_cutting',
+            'newspaper_cutting_desc',
             () => _openModule((p) => CuttingMakerScreen(project: p)),
           ),
           (
             Icons.library_books,
             'page_manager',
+            'page_manager_desc',
             () => _openModule((p) => PageManagerScreen(project: p)),
           ),
           (
             Icons.handyman_outlined,
             'pro_tools',
+            'pro_tools_desc',
             () => _openModule((p) => ProToolsScreen(project: p)),
           ),
         ]),
