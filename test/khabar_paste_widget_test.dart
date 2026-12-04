@@ -29,8 +29,10 @@ void main() {
     );
     await tester.pump();
 
-    // Drill-in: pehle main tools ki line, Add tap par sub-tools.
+    // Hamburger list se Add, phir sub-tools usi list mein.
     expect(find.text('News Paste'), findsNothing);
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pump();
     await tester.tap(find.text('Add'));
     await tester.pump();
     await tester.tap(find.text('News Paste'));

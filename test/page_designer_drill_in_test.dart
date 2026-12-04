@@ -18,6 +18,20 @@ Future<void> pumpDesigner(WidgetTester tester, NewspaperProject project) async {
 /// Bottom line horizontal scroll hoti hai, is liye tap se pehle
 /// label ko visible kar lo (merged group ke aakhri features bhi).
 Future<void> tapLabel(WidgetTester tester, String label) async {
+  // Main tool band list mein ho to pehle hamburger kholo.
+  if (find.text(label).evaluate().isEmpty &&
+      [
+        'Add',
+        'Font',
+        'Photo',
+        'Shape',
+        'Layout',
+        'Page',
+        'Edit',
+      ].contains(label)) {
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pump();
+  }
   final finder = find.text(label);
   await tester.ensureVisible(finder);
   await tester.pump();
@@ -61,7 +75,10 @@ void main() {
     final project = NewspaperProject.create();
     await pumpDesigner(tester, project);
 
-    // Level 0: sirf main tools ki ek line.
+    // Shuru mein bottom tools nahi; hamburger se narrow list.
+    expect(find.text('Add'), findsNothing);
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pump();
     for (final label in [
       'Add',
       'Font',
@@ -81,16 +98,13 @@ void main() {
       tester.getTopLeft(find.byTooltip('Cross — one step back')).dx,
       lessThan(tester.getTopLeft(find.byTooltip('Tick — one step back')).dx),
     );
-    // Upar-left hamburger (3 lines) se side toolbar khulti hai:
-    // saare tools bareek lambi patti mein ek vertical line mein.
     expect(find.byIcon(Icons.menu), findsOneWidget);
-    await tester.tap(find.byTooltip('Menu'));
-    await tester.pump();
-    expect(find.text('Layout'), findsNWidgets(2)); // toolbar + bottom line
-    // Toolbar se Layout tap: toolbar band, options neeche ek line mein.
-    await tester.tap(find.text('Layout').first);
+    expect(find.text('Layout'), findsOneWidget);
+    // Layout tap: sub-tools usi narrow list mein.
+    await tester.tap(find.text('Layout'));
     await tester.pump();
     expect(find.text('Layout'), findsNothing);
+    expect(find.text('Arrange'), findsOneWidget);
     await tapTick(tester);
     expect(find.text('Add'), findsOneWidget);
 
@@ -130,12 +144,12 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(
-      tester.getTopLeft(find.text('Size')).dx,
-      lessThan(tester.getTopLeft(find.text('Preset')).dx),
+      tester.getTopLeft(find.text('Size')).dy,
+      lessThan(tester.getTopLeft(find.text('Preset')).dy),
     );
     expect(
-      tester.getTopLeft(find.text('Broadsheet • 8 col')).dx,
-      lessThan(tester.getTopLeft(find.text('Berliner • 6 col')).dx),
+      tester.getTopLeft(find.text('Broadsheet • 8 col')).dy,
+      lessThan(tester.getTopLeft(find.text('Berliner • 6 col')).dy),
     );
     expect(find.text('Master page'), findsNothing);
 
@@ -150,12 +164,12 @@ void main() {
     await tapLabel(tester, 'Columns');
     expect(find.text('Columns'), findsNWidgets(2));
     expect(find.text('Column text'), findsNWidgets(2));
-    var lastDx = double.negativeInfinity;
+    var lastDy = double.negativeInfinity;
     for (final c in ['8', '2', '3', '4', '5', '6']) {
       expect(find.text(c), findsOneWidget, reason: '$c columns chip');
-      final dx = tester.getTopLeft(find.text(c)).dx;
-      expect(dx, greaterThan(lastDx), reason: '$c chip order');
-      lastDx = dx;
+      final dy = tester.getTopLeft(find.text(c)).dy;
+      expect(dy, greaterThan(lastDy), reason: '$c chip order');
+      lastDy = dy;
     }
     await tapLabel(tester, '8');
     expect(mastheadOf(project).extra['columns'], 8);
@@ -276,7 +290,18 @@ void main() {
     final before = project.pages.first.elements.length;
     await addTextElement(tester);
     expect(project.pages.first.elements.length, before + 1);
-    for (final label in ['Text Style', 'Colour', 'Border/Effects']) {
+    for (final label in [
+      'Edit text',
+      'Style',
+      'Size',
+      'Align',
+      'Spacing',
+      'Colour',
+      'Highlight',
+      'Outline',
+      'Shadow',
+      'Border',
+    ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.byTooltip('Delete'), findsOneWidget);
@@ -423,15 +448,23 @@ void main() {
         await tester.pump();
       }
 
-      // Font merged groups (text add kar ke).
+      // Text box: saare text options side list mein line by line.
       await addTextElement(tester);
-      for (final group in {
-        'Text Style': {'Style': 1, 'Size': 1, 'Align': 1, 'Spacing': 1},
-        'Colour': {'Colour': 1, 'Highlight': 1},
-        'Border/Effects': {'Outline': 1, 'Shadow': 1, 'Border': 1},
-      }.entries) {
-        await openGroup(group.key, group.value);
+      for (final label in [
+        'Edit text',
+        'Style',
+        'Size',
+        'Align',
+        'Spacing',
+        'Colour',
+        'Highlight',
+        'Outline',
+        'Shadow',
+        'Border',
+      ]) {
+        expect(find.text(label), findsOneWidget, reason: label);
       }
+      expect(tester.takeException(), isNull);
       await toMain();
 
       // Layout merged groups.

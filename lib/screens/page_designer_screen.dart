@@ -109,7 +109,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   bool _menuOpen = false;
 
   void _openTool(String id) {
-    _menuOpen = false;
+    // Tool ke sub-tools usi narrow list mein khulte hain.
+    _menuOpen = true;
     _activeTool = id;
     _activeSubTool = null;
     _toolLevel = 1;
@@ -128,6 +129,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     } else if (_toolLevel == 1) {
       _toolLevel = 0;
       _activeSubTool = null;
+    } else {
+      _menuOpen = false;
     }
   }
 
@@ -2595,13 +2598,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       canPop: _toolLevel == 0 && !_menuOpen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          setState(() {
-            if (_menuOpen) {
-              _menuOpen = false;
-            } else {
-              _toolBack();
-            }
-          });
+          setState(_toolBack);
         }
       },
       child: Scaffold(
@@ -2661,16 +2658,16 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                     child: _buildCanvasArea(context),
                   ),
                 ),
-                _buildBottomLine(context, selected),
+                _buildBottomLine(context),
               ],
             ),
             if (_menuOpen)
               Positioned(
                 top: 0,
                 left: 0,
-                bottom: 64,
-                width: 76,
-                child: _buildCurtainMenu(context),
+                bottom: 54,
+                width: 150,
+                child: _buildCurtainMenu(context, selected),
               ),
           ],
         ),
@@ -2678,11 +2675,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     );
   }
 
-  /// Hamburger tap par Photoshop/InPage jaisi bareek lambi toolbar
-  /// left side par khulti hai; saare tools us ke andar ek vertical
-  /// line mein hain. Tool tap karne par toolbar band ho jati hai aur
-  /// us tool ke options neeche ek line mein aa jate hain.
-  Widget _buildCurtainMenu(BuildContext context) {
+  /// Hamburger tap par left narrow vertical list khulti hai
+  /// (sirf text jitni chauri). Options chhote hain taake zyada
+  /// aa jayen. Tool tap par sub-tools, sub-tool tap par features
+  /// — sab usi list mein, neeche koi tools bar nahi.
+  Widget _buildCurtainMenu(BuildContext context, PageElement? selected) {
     const tools = <(String, IconData, String)>[
       ('add', Icons.add_box_outlined, 'Add'),
       ('font', Icons.text_fields, 'Font'),
@@ -2692,103 +2689,93 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ('page', Icons.description_outlined, 'Page'),
       ('edit', Icons.edit_outlined, 'Edit'),
     ];
-    return Material(
-      color: _jaaniTint,
-      elevation: 8,
-      borderRadius: const BorderRadius.horizontal(right: Radius.circular(16)),
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: const BorderRadius.horizontal(
-            right: Radius.circular(16),
-          ),
-          border: Border.all(color: _jaaniGold, width: 1.2),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-        child: SingleChildScrollView(
-          child: Column(
-            children: [
-              for (final (id, icon, label) in tools)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => setState(() => _openTool(id)),
-                    child: Container(
-                      width: 64,
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      decoration: BoxDecoration(
-                        color: _activeTool == id && _toolLevel > 0
-                            ? _jaaniGreen
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: _jaaniGold),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            icon,
-                            size: 24,
-                            color: _activeTool == id && _toolLevel > 0
-                                ? _jaaniGold
-                                : _jaaniGreen,
+    final children = _toolLevel == 0
+        ? <Widget>[
+            for (final (id, icon, label) in tools)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => setState(() => _openTool(id)),
+                  child: Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: _jaaniGold),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(icon, size: 17, color: _jaaniGreen),
+                        const SizedBox(width: 7),
+                        Text(
+                          label,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: _jaaniGreen,
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              color: _activeTool == id && _toolLevel > 0
-                                  ? Colors.white
-                                  : _jaaniGreen,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-            ],
+              ),
+          ]
+        : <Widget>[
+            for (final item in _buildLineItems(context, selected))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: item,
+                  ),
+                ),
+              ),
+          ];
+    return Material(
+      color: _jaaniTint,
+      elevation: 8,
+      borderRadius: const BorderRadius.horizontal(right: Radius.circular(12)),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: const BorderRadius.horizontal(
+            right: Radius.circular(12),
           ),
+          border: Border.all(color: _jaaniGold, width: 1.2),
         ),
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 6),
+        child: SingleChildScrollView(child: Column(children: children)),
       ),
     );
   }
 
-  /// Neeche sirf EK line (drill-in): level 0 main tools, tool tap
-  /// par usi line mein sub-tools, sub-tool tap par usi line mein
-  /// features. Koi scrolling panel nahi — line ke andar sirf
-  /// horizontal swipe hai taake saare options ek line mein rahen.
-  /// Tick aur Cross dono ek step wapas le jate hain.
-  Widget _buildBottomLine(BuildContext context, PageElement? selected) {
+  /// Neeche tools bar nahi — sirf left Cross, right Tick.
+  /// Dono ek step wapas le jate hain.
+  Widget _buildBottomLine(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    void back() => setState(() {
-      if (_menuOpen) {
-        _menuOpen = false;
-      } else {
-        _toolBack();
-      }
-    });
     final canBack = _menuOpen || _toolLevel > 0;
     return Material(
       color: scheme.surfaceContainerLow,
       elevation: 2,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(14)),
         side: BorderSide(color: _jaaniGold, width: 1.2),
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 64,
+          height: 54,
           child: Row(
             children: [
               const SizedBox(width: 6),
-              // Neeche left Cross.
               IconButton(
                 tooltip: 'Cross — one step back',
-                onPressed: canBack ? back : null,
+                onPressed: canBack ? () => setState(_toolBack) : null,
                 style: IconButton.styleFrom(
                   backgroundColor: _jaaniTint,
                   foregroundColor: _jaaniGreen,
@@ -2796,22 +2783,10 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 ),
                 icon: const Icon(Icons.close),
               ),
-              // Options ek hi line mein, left/right swipe.
-              Expanded(
-                child: _toolLevel == 0
-                    ? _buildMainToolsRow(context)
-                    : SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        child: Row(
-                          children: _buildLineItems(context, selected),
-                        ),
-                      ),
-              ),
-              // Neeche right Tick.
+              const Spacer(),
               IconButton(
                 tooltip: 'Tick — one step back',
-                onPressed: canBack ? back : null,
+                onPressed: canBack ? () => setState(_toolBack) : null,
                 style: IconButton.styleFrom(
                   backgroundColor: _jaaniGreen,
                   foregroundColor: _jaaniGold,
@@ -2827,77 +2802,17 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     );
   }
 
-  Widget _buildMainToolsRow(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    const tools = <(String, IconData, String)>[
-      ('add', Icons.add_box_outlined, 'Add'),
-      ('font', Icons.text_fields, 'Font'),
-      ('photo', Icons.crop, 'Photo'),
-      ('shape', Icons.category_outlined, 'Shape'),
-      ('layout', Icons.dashboard_customize_outlined, 'Layout'),
-      ('page', Icons.description_outlined, 'Page'),
-      ('edit', Icons.edit_outlined, 'Edit'),
-    ];
-    return Row(
-      children: [
-        for (final (id, icon, label) in tools)
-          Expanded(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => setState(() => _openTool(id)),
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
-                padding: const EdgeInsets.symmetric(vertical: 5),
-                decoration: BoxDecoration(
-                  color: _activeTool == id ? _jaaniGreen : Colors.transparent,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: _activeTool == id ? _jaaniGold : Colors.transparent,
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 22,
-                      color: _activeTool == id
-                          ? _jaaniGold
-                          : scheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(height: 1),
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: _activeTool == id
-                            ? FontWeight.w800
-                            : FontWeight.w500,
-                        color: _activeTool == id
-                            ? Colors.white
-                            : scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
   /// Group chip: tap par group ke saare features usi line mein
   /// aa jate hain (related options merged, koi option delete nahi).
   Widget _subToolChip(String id, String label, IconData icon) => Padding(
     padding: const EdgeInsets.only(right: 8),
     child: ActionChip(
-      avatar: Icon(icon, size: 18, color: _jaaniGreen),
+      avatar: Icon(icon, size: 15, color: _jaaniGreen),
       label: Text(
         label,
         style: const TextStyle(
           color: _jaaniGreen,
-          fontSize: 13,
+          fontSize: 11.5,
           fontWeight: FontWeight.w700,
         ),
       ),
@@ -2913,7 +2828,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   Widget _groupLabel(String text) => Padding(
     padding: const EdgeInsets.only(left: 4, right: 8),
     child: Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
         color: _jaaniGreen,
         borderRadius: BorderRadius.circular(999),
@@ -2923,7 +2838,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         text,
         style: const TextStyle(
           color: Colors.white,
-          fontSize: 12,
+          fontSize: 11,
           fontWeight: FontWeight.w800,
         ),
       ),
@@ -4151,10 +4066,38 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     }
     final e = selected;
     if (subTool == null && _toolLevel == 1) {
+      // Text box click par side narrow bar mein saare text
+      // options line by line: edit, style, size, alignment,
+      // spacing/gap, colour, highlight, outline, shadow, border.
       return [
-        _subToolChip('textStyle', 'Text Style', Icons.text_fields),
-        _subToolChip('colourGroup', 'Colour', Icons.palette_outlined),
-        _subToolChip('frameGroup', 'Border/Effects', Icons.border_all_outlined),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            backgroundColor: _jaaniGreen,
+            foregroundColor: Colors.white,
+            visualDensity: VisualDensity.compact,
+          ),
+          onPressed: _editSelectedText,
+          icon: const Icon(Icons.edit_outlined, size: 16),
+          label: const Text('Edit text', style: TextStyle(fontSize: 12)),
+        ),
+        _groupLabel('Style'),
+        ..._fontItems(context, selected, subTool: 'style'),
+        _groupLabel('Size'),
+        ..._fontItems(context, selected, subTool: 'size'),
+        _groupLabel('Align'),
+        ..._fontItems(context, selected, subTool: 'align'),
+        _groupLabel('Spacing'),
+        ..._fontItems(context, selected, subTool: 'spacing'),
+        _groupLabel('Colour'),
+        ..._fontItems(context, selected, subTool: 'colour'),
+        _groupLabel('Highlight'),
+        ..._fontItems(context, selected, subTool: 'highlight'),
+        _groupLabel('Outline'),
+        ..._fontItems(context, selected, subTool: 'outline'),
+        _groupLabel('Shadow'),
+        ..._fontItems(context, selected, subTool: 'shadow'),
+        _groupLabel('Border'),
+        ..._fontItems(context, selected, subTool: 'border'),
       ];
     }
     void mutate(void Function() change, {bool snapshot = true}) {
