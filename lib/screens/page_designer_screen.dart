@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'pdf_export_screen.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/project.dart';
 import '../services/column_engine.dart' as ce;
 import '../services/designer_tools_service.dart' as dt;
@@ -1264,23 +1265,29 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       }
     }
     if (!mounted) return;
-    final issues = dt.preflightPage(
-      _page,
-      margin: _margin,
-      imagePixelSizes: sizes,
-    );
+    final issues = dt.preflightPage(_page, imagePixelSizes: sizes);
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Preflight check'),
+        title: Text(
+          AppLanguage.isUrdu ? 'چھپائی سے پہلے چیک' : 'Preflight check',
+        ),
         content: SizedBox(
           width: double.maxFinite,
           child: issues.isEmpty
-              ? const Text('No issues — the page is ready to print.')
+              ? Text(
+                  AppLanguage.isUrdu
+                      ? 'کوئی مسئلہ نہیں — صفحہ چھپائی کے لیے تیار ہے۔'
+                      : 'No issues — the page is ready to print.',
+                )
               : ListView(
                   shrinkWrap: true,
                   children: [
-                    Text('${issues.length} issue(s) found:'),
+                    Text(
+                      AppLanguage.isUrdu
+                          ? '${issues.length} مسئلے ملے:'
+                          : '${issues.length} issue(s) found:',
+                    ),
                     for (final issue in issues)
                       ListTile(
                         dense: true,
@@ -1296,14 +1303,12 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                             dt.PreflightSeverity.info => Colors.blueGrey,
                           },
                         ),
-                        title: Text(issue.message),
+                        title: Text(issue.displayTitle(AppLanguage.isUrdu)),
                         subtitle: Text(
-                          _page.elements
-                                  .where((e) => e.id == issue.elementId)
-                                  .map((e) => e.type)
-                                  .firstOrNull ??
-                              '',
+                          '${issue.displayElement(AppLanguage.isUrdu)}\n'
+                          '${issue.displayMessage(AppLanguage.isUrdu)}',
                         ),
+                        isThreeLine: true,
                         onTap: () {
                           setState(() {
                             _selectedId = issue.elementId;
@@ -1316,9 +1321,27 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 ),
         ),
         actions: [
-          FilledButton(
+          if (issues.isNotEmpty)
+            FilledButton.icon(
+              onPressed: () {
+                _pushUndo();
+                final result = dt.autoFixPage(_page);
+                _project.touch();
+                Navigator.pop(context);
+                setState(() {});
+                _snack(
+                  AppLanguage.isUrdu
+                      ? 'آٹو فکس: ${result.total} مسئلے ٹھیک ہو گئے۔ خبر حذف نہیں ہوئی۔'
+                      : 'Auto Fix: ${result.total} issue(s) fixed. '
+                            'No news was deleted.',
+                );
+              },
+              icon: const Icon(Icons.auto_fix_high),
+              label: Text(AppLanguage.isUrdu ? 'آٹو فکس' : 'Auto Fix'),
+            ),
+          TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Close'),
+            child: Text(AppLanguage.isUrdu ? 'بند کریں' : 'Close'),
           ),
         ],
       ),

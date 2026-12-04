@@ -25,6 +25,7 @@ library;
 import 'dart:math' as math;
 
 import '../models/project.dart';
+import 'column_engine.dart' show fontWidthFactor, textWidthEm;
 
 // ---------------------------------------------------------------------------
 // Small geometry value objects
@@ -729,8 +730,18 @@ GradientDef? gradientOf(PageElement e) {
 }
 
 // ---------------------------------------------------------------------------
-// Preflight checker
+// Preflight checker + Auto Fix engine
 // ---------------------------------------------------------------------------
+
+/// Safe print margin in page units. Templates legitimately place
+/// headlines at 16 units, so the old 24-unit check produced false
+/// warnings on correctly designed pages.
+const double preflightSafeMargin = 16;
+
+/// Smallest body size the app itself allows for dense newspaper
+/// columns. Font sizes are page units in this app, not physical pt,
+/// so warning below 8 (the old check) flagged intended dense text.
+const double preflightMinFontSize = 6;
 
 enum PreflightSeverity { error, warning, info }
 
@@ -746,44 +757,195 @@ enum PreflightCode {
 }
 
 class PreflightIssue {
-  const PreflightIssue(this.code, this.severity, this.elementId, this.message);
+  const PreflightIssue(
+    this.code,
+    this.severity,
+    this.elementId,
+    this.message, {
+    this.title = '',
+    this.titleUrdu = '',
+    this.messageUrdu = '',
+    this.elementLabel = '',
+    this.elementLabelUrdu = '',
+  });
   final PreflightCode code;
   final PreflightSeverity severity;
+
+  /// Internal only — never show this technical id to the user.
   final String elementId;
   final String message;
+  final String title;
+  final String titleUrdu;
+  final String messageUrdu;
+  final String elementLabel;
+  final String elementLabelUrdu;
+
+  String displayTitle(bool urdu) => urdu && titleUrdu.isNotEmpty
+      ? titleUrdu
+      : (title.isEmpty ? message : title);
+  String displayMessage(bool urdu) =>
+      urdu && messageUrdu.isNotEmpty ? messageUrdu : message;
+  String displayElement(bool urdu) =>
+      urdu && elementLabelUrdu.isNotEmpty ? elementLabelUrdu : elementLabel;
+
   @override
-  String toString() => '[${severity.name}] ${code.name} $elementId: $message';
+  String toString() => '[${severity.name}] ${code.name}: $message';
 }
 
-/// Rough character capacity of a text box (same spirit as the layout
-/// tools' estimator): average Urdu glyph ≈ 0.5×fontSize wide.
+String _elementLabel(PageElement e, {required bool urdu}) {
+  final kind = switch (e.type) {
+    'headline' => urdu ? 'ہیڈ لائن' : 'Headline',
+    'image' => urdu ? 'فوٹو باکس' : 'Photo box',
+    'banner' => urdu ? 'بینر' : 'Banner',
+    'masthead' => urdu ? 'پیشانی' : 'Masthead',
+    'line' => urdu ? 'لائن' : 'Line',
+    'shape' => urdu ? 'شکل' : 'Shape',
+    'table' => urdu ? 'ٹیبل' : 'Table',
+    _ => urdu ? 'خبر کا متن' : 'News text',
+  };
+  final text = e.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (text.isEmpty || e.type == 'image') return kind;
+  final runes = text.runes.toList();
+  final snippet = String.fromCharCodes(runes.take(28));
+  return '$kind: $snippet${runes.length > 28 ? '…' : ''}';
+}
+
+({String title, String titleUrdu}) _issueTitle(PreflightCode code) =>
+    switch (code) {
+      PreflightCode.textOverflow => (
+        title: 'Text does not fit in its box',
+        titleUrdu: 'متن باکس میں پورا نہیں آ رہا',
+      ),
+      PreflightCode.lowResPhoto => (
+        title: 'Photo quality is low for print',
+        titleUrdu: 'چھپائی کے لیے فوٹو کی کوالٹی کم ہے',
+      ),
+      PreflightCode.missingPhoto => (
+        title: 'Photo box is empty',
+        titleUrdu: 'فوٹو باکس خالی ہے',
+      ),
+      PreflightCode.emptyBox => (
+        title: 'Box is empty',
+        titleUrdu: 'باکس خالی ہے',
+      ),
+      PreflightCode.outsideMargin => (
+        title: 'Box is too close to the page edge',
+        titleUrdu: 'باکس صفحے کے کنارے کے بہت قریب ہے',
+      ),
+      PreflightCode.outsidePage => (
+        title: 'Box goes outside the page',
+        titleUrdu: 'باکس صفحے سے باہر جا رہا ہے',
+      ),
+      PreflightCode.tinyFont => (
+        title: 'Font is too small to read',
+        titleUrdu: 'فونٹ پڑھنے کے لیے بہت چھوٹا ہے',
+      ),
+      PreflightCode.hiddenElement => (
+        title: 'Hidden item will not print',
+        titleUrdu: 'چھپا ہوا آئٹم نہیں چھپے گا',
+      ),
+    };
+
+/// Lines [text] needs in [e]'s box, using the same per-letter Urdu
+/// width estimate as the column engine (diacritics/joiners are
+/// zero-width), instead of the old flat chars-per-line guess that
+/// flagged fitting Urdu text as overflowing.
+int _linesNeeded(PageElement e, {double? fontSize, double? width}) {
+  final size = fontSize ?? e.fontSize;
+  if (size <= 0) return 1 << 30;
+  final inset = ((e.extra['inset'] as num?)?.toDouble() ?? 4).clamp(0, 40);
+  final usableEm =
+      math.max(10.0, (width ?? e.width) - inset * 2) /
+      size *
+      0.98 /
+      fontWidthFactor(e.fontFamily, fontWeight: e.fontWeight);
+  var lines = 0;
+  for (final paragraph in e.text.trim().split('\n')) {
+    final words = paragraph.split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    var lineEm = 0.0;
+    var paraLines = 1;
+    for (final word in words) {
+      final wordEm = textWidthEm(word);
+      if (wordEm > usableEm) {
+        if (lineEm > 0) paraLines++;
+        paraLines += (wordEm / usableEm).ceil() - 1;
+        lineEm = wordEm % usableEm;
+        continue;
+      }
+      final add = lineEm == 0 ? wordEm : wordEm + 0.28;
+      if (lineEm + add > usableEm) {
+        paraLines++;
+        lineEm = wordEm;
+      } else {
+        lineEm += add;
+      }
+    }
+    lines += paraLines;
+  }
+  return math.max(1, lines);
+}
+
+double _neededTextHeight(PageElement e, {double? fontSize}) {
+  final size = fontSize ?? e.fontSize;
+  final inset = ((e.extra['inset'] as num?)?.toDouble() ?? 4).clamp(0, 40);
+  return _linesNeeded(e, fontSize: size) * size * math.max(1.0, e.lineHeight) +
+      inset * 2;
+}
+
+bool _textFits(PageElement e) => _neededTextHeight(e) <= e.height + 0.5;
+
+/// Rough character capacity of a text box (kept for compatibility).
 int estimateTextCapacity(PageElement e) {
   if (e.fontSize <= 0) return 0;
-  final charsPerLine = math.max(1, (e.width / (e.fontSize * 0.5)).floor());
   final lines = math.max(
     1,
     (e.height / (e.fontSize * math.max(1.0, e.lineHeight))).floor(),
   );
-  return charsPerLine * lines;
+  final usableEm = math.max(0.0, e.width - 8) / e.fontSize;
+  return (usableEm / 0.42).floor() * lines;
 }
 
-/// Checks a page before print/export. [imagePixelSizes] maps element id
-/// → (pixelWidth, pixelHeight) of the source photo; without it the DPI
-/// check is skipped for that photo. Effective DPI = pixels / inches at
-/// 96dpi page units; below [minDpi] (default 150, newsprint-safe) warns.
-/// Overflow uses `extra['overflow']` when the text engine set it, else
-/// the capacity estimate (text/headline only, skipped for linked columns
-/// whose text lives in the group source).
+bool _isFurniture(PageElement e) =>
+    e.extra['master'] == true ||
+    e.type == 'masthead' ||
+    e.type == 'banner' ||
+    e.type == 'line';
+
+/// Checks a page before print/export. [imagePixelSizes] maps element
+/// id → (pixelWidth, pixelHeight); without it the DPI check is
+/// skipped. Linked columns, wrap-around text and auto-fit headlines
+/// are not overflow-checked: their text is flowed/scaled by the
+/// renderer, so the old check only produced false warnings there.
 List<PreflightIssue> preflightPage(
   NewspaperPage page, {
-  double margin = 24,
+  double margin = preflightSafeMargin,
   double minDpi = 150,
   Map<String, (int, int)> imagePixelSizes = const {},
   int Function(PageElement)? capacityOf,
 }) {
   final issues = <PreflightIssue>[];
-  void add(PreflightCode c, PreflightSeverity s, PageElement e, String m) =>
-      issues.add(PreflightIssue(c, s, e.id, m));
+  void add(
+    PreflightCode c,
+    PreflightSeverity s,
+    PageElement e,
+    String m,
+    String mUrdu,
+  ) {
+    final t = _issueTitle(c);
+    issues.add(
+      PreflightIssue(
+        c,
+        s,
+        e.id,
+        m,
+        title: t.title,
+        titleUrdu: t.titleUrdu,
+        messageUrdu: mUrdu,
+        elementLabel: _elementLabel(e, urdu: false),
+        elementLabelUrdu: _elementLabel(e, urdu: true),
+      ),
+    );
+  }
 
   for (final e in page.elements) {
     if (isHidden(e)) {
@@ -791,37 +953,38 @@ List<PreflightIssue> preflightPage(
         PreflightCode.hiddenElement,
         PreflightSeverity.info,
         e,
-        'Hidden element will not print',
+        'This item is hidden, so it will not print.',
+        'یہ آئٹم چھپا ہوا ہے، اس لیے نہیں چھپے گا۔',
       );
       continue;
     }
     final bleed = e.extra['bleed'] == true;
-    if (e.x < 0 ||
-        e.y < 0 ||
-        e.x + e.width > page.width ||
-        e.y + e.height > page.height) {
-      if (!bleed) {
-        add(
-          PreflightCode.outsidePage,
-          PreflightSeverity.error,
-          e,
-          'Element extends beyond the page edge',
-        );
-      }
+    const tol = 0.5;
+    if (!bleed &&
+        (e.x < -tol ||
+            e.y < -tol ||
+            e.x + e.width > page.width + tol ||
+            e.y + e.height > page.height + tol)) {
+      add(
+        PreflightCode.outsidePage,
+        PreflightSeverity.error,
+        e,
+        'Move this box fully inside the page, or use Auto Fix.',
+        'اس باکس کو صفحے کے اندر لائیں، یا آٹو فکس استعمال کریں۔',
+      );
     } else if (!bleed &&
-        (e.x < margin ||
-            e.y < margin ||
-            e.x + e.width > page.width - margin ||
-            e.y + e.height > page.height - margin)) {
-      // Masthead/footer furniture legitimately hugs the edge.
-      if (e.extra['master'] != true && e.type != 'masthead') {
-        add(
-          PreflightCode.outsideMargin,
-          PreflightSeverity.warning,
-          e,
-          'Element crosses the ${margin.toStringAsFixed(0)}pt margin',
-        );
-      }
+        !_isFurniture(e) &&
+        (e.x < margin - tol ||
+            e.y < margin - tol ||
+            e.x + e.width > page.width - margin + tol ||
+            e.y + e.height > page.height - margin + tol)) {
+      add(
+        PreflightCode.outsideMargin,
+        PreflightSeverity.warning,
+        e,
+        'Keep a small safe gap from the page edge, or use Auto Fix.',
+        'صفحے کے کنارے سے تھوڑا فاصلہ رکھیں، یا آٹو فکس استعمال کریں۔',
+      );
     }
 
     switch (e.type) {
@@ -831,7 +994,8 @@ List<PreflightIssue> preflightPage(
             PreflightCode.missingPhoto,
             PreflightSeverity.error,
             e,
-            'Photo box has no photo',
+            'Add a photo here, or Auto Fix will remove the empty box.',
+            'یہاں فوٹو لگائیں، ورنہ آٹو فکس خالی باکس ہٹا دے گا۔',
           );
         } else {
           final px = imagePixelSizes[e.id];
@@ -842,45 +1006,187 @@ List<PreflightIssue> preflightPage(
                 PreflightCode.lowResPhoto,
                 PreflightSeverity.warning,
                 e,
-                'Photo is ${dpi.round()} DPI at this size '
-                '(minimum ${minDpi.round()})',
+                'Use a clearer photo or make this photo smaller.',
+                'صاف فوٹو لگائیں یا اس فوٹو کو چھوٹا کریں۔',
               );
             }
           }
         }
       case 'text' || 'headline' || 'banner':
-        if (e.text.trim().isEmpty && e.extra['linkGroup'] == null) {
+        final linked = e.extra['linkGroup'] != null;
+        if (e.text.trim().isEmpty && !linked && e.extra['master'] != true) {
           add(
             PreflightCode.emptyBox,
             PreflightSeverity.warning,
             e,
-            'Empty ${e.type} box',
+            'Write something here, or Auto Fix will remove the empty box.',
+            'یہاں کچھ لکھیں، ورنہ آٹو فکس خالی باکس ہٹا دے گا۔',
           );
-        } else if (e.type != 'banner' && e.extra['linkGroup'] == null) {
+        } else if (e.type != 'banner' &&
+            !linked &&
+            e.extra['wrapPartnerId'] == null &&
+            e.extra['autoFit'] != true) {
           final flagged = e.extra['overflow'] == true;
-          final capacity = (capacityOf ?? estimateTextCapacity)(e);
-          if (flagged || e.text.length > capacity) {
+          final fits = capacityOf != null
+              ? e.text.length <= capacityOf(e)
+              : _textFits(e);
+          if (flagged && fits) {
+            // Stale flag from an older layout; text fits now.
+            e.extra.remove('overflow');
+          } else if (!fits) {
             add(
               PreflightCode.textOverflow,
               PreflightSeverity.error,
               e,
-              'Text overflows the box '
-              '(${e.text.length} chars, fits ~$capacity)',
+              'Make the box bigger or the font smaller. '
+                  'Auto Fix can do this without deleting any news.',
+              'باکس بڑا یا فونٹ چھوٹا کریں۔ آٹو فکس خبر حذف کیے بغیر '
+                  'یہ خود ٹھیک کر سکتا ہے۔',
             );
           }
         }
-        if (e.fontSize < 8) {
+        if (e.text.trim().isNotEmpty && e.fontSize < preflightMinFontSize) {
           add(
             PreflightCode.tinyFont,
             PreflightSeverity.warning,
             e,
-            'Font size ${e.fontSize} is below 8pt print minimum',
+            'Increase the font size so it can be read in print.',
+            'فونٹ بڑا کریں تاکہ چھپائی میں پڑھا جا سکے۔',
           );
         }
     }
   }
   issues.sort((a, b) => a.severity.index.compareTo(b.severity.index));
   return issues;
+}
+
+/// What one Auto Fix run changed. Counts only; no news text is ever
+/// deleted, shortened or rewritten by Auto Fix.
+class AutoFixResult {
+  int emptyBoxesRemoved = 0;
+  int boxesMovedInside = 0;
+  int fontsFixed = 0;
+  int textFitted = 0;
+
+  int get total =>
+      emptyBoxesRemoved + boxesMovedInside + fontsFixed + textFitted;
+  bool get changed => total > 0;
+
+  void add(AutoFixResult other) {
+    emptyBoxesRemoved += other.emptyBoxesRemoved;
+    boxesMovedInside += other.boxesMovedInside;
+    fontsFixed += other.fontsFixed;
+    textFitted += other.textFitted;
+  }
+}
+
+/// Fixes the small, safe preflight problems on [page] in place:
+/// removes truly empty photo/text boxes, moves boxes inside the safe
+/// margin, raises too-small fonts to the minimum, and fits
+/// overflowing text by growing the box (when space allows) and/or
+/// reducing the font down to the minimum. News text itself is never
+/// touched. Locked, hidden, bleed and master/masthead furniture is
+/// left alone. Idempotent: a second run changes nothing.
+AutoFixResult autoFixPage(
+  NewspaperPage page, {
+  double margin = preflightSafeMargin,
+}) {
+  final result = AutoFixResult();
+
+  // 1) Truly empty boxes (no photo + no caption, or no text at all).
+  final before = page.elements.length;
+  page.elements.removeWhere((e) {
+    if (isHidden(e) || isLocked(e) || e.extra['master'] == true) return false;
+    if (e.type == 'image') {
+      return (e.imagePath ?? '').isEmpty && e.text.trim().isEmpty;
+    }
+    if ((e.type == 'text' || e.type == 'headline' || e.type == 'banner') &&
+        e.extra['linkGroup'] == null) {
+      return e.text.trim().isEmpty;
+    }
+    return false;
+  });
+  result.emptyBoxesRemoved = before - page.elements.length;
+
+  for (final e in page.elements) {
+    if (isHidden(e) || isLocked(e) || e.extra['bleed'] == true) continue;
+
+    // 2) Inside the safe margin (furniture hugs the edge by design,
+    //    but still keep it on the page).
+    final m = _isFurniture(e) ? 0.0 : margin;
+    final maxW = math.max(10.0, page.width - m * 2);
+    final maxH = math.max(10.0, page.height - m * 2);
+    final oldX = e.x, oldY = e.y, oldW = e.width, oldH = e.height;
+    if (e.width > maxW) e.width = maxW;
+    if (e.height > maxH) e.height = maxH;
+    e.x = e.x.clamp(m, math.max(m, page.width - m - e.width));
+    e.y = e.y.clamp(m, math.max(m, page.height - m - e.height));
+    if (e.x != oldX || e.y != oldY || e.width != oldW || e.height != oldH) {
+      result.boxesMovedInside++;
+    }
+
+    // 3) Font minimum.
+    if ((e.type == 'text' || e.type == 'headline' || e.type == 'banner') &&
+        e.text.trim().isNotEmpty &&
+        e.fontSize < preflightMinFontSize) {
+      e.fontSize = preflightMinFontSize;
+      result.fontsFixed++;
+    }
+
+    // 4) Fit overflowing text without touching the words.
+    if ((e.type == 'text' || e.type == 'headline') &&
+        e.text.trim().isNotEmpty &&
+        e.extra['linkGroup'] == null &&
+        e.extra['wrapPartnerId'] == null &&
+        e.extra['autoFit'] != true &&
+        !_textFits(e)) {
+      final minSize = e.type == 'headline' ? 12.0 : preflightMinFontSize;
+      final availableH = math.max(e.height, page.height - margin - e.y);
+      var fitted = false;
+      // Grow the box first if the needed height fits on the page.
+      final needed = _neededTextHeight(e);
+      if (needed <= availableH + 0.5) {
+        e.height = needed;
+        fitted = true;
+      } else {
+        // Otherwise shrink the font step by step (never below the
+        // readable minimum), growing the box as far as space allows.
+        var size = e.fontSize;
+        while (size > minSize) {
+          size = math.max(minSize, size - 0.5);
+          if (_neededTextHeight(e, fontSize: size) <= availableH + 0.5) {
+            e.fontSize = size;
+            e.height = math.max(e.height, _neededTextHeight(e));
+            fitted = true;
+            break;
+          }
+        }
+        if (!fitted && e.fontSize > minSize) {
+          // Best effort: smallest readable font + tallest box that
+          // fits. Remaining overflow stays reported honestly.
+          e.fontSize = minSize;
+          e.height = availableH;
+        }
+      }
+      if (_textFits(e)) {
+        e.extra.remove('overflow');
+        result.textFitted++;
+      }
+    } else if (e.extra['overflow'] == true && _textFits(e)) {
+      e.extra.remove('overflow');
+    }
+  }
+  return result;
+}
+
+/// Auto Fix for every page of [project]. Used by the background
+/// engine (on load/save) and the manual Auto Fix button alike.
+AutoFixResult autoFixProject(NewspaperProject project) {
+  final total = AutoFixResult();
+  for (final page in project.pages) {
+    total.add(autoFixPage(page));
+  }
+  return total;
 }
 
 // ---------------------------------------------------------------------------

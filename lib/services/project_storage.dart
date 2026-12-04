@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/branding_settings.dart';
 import '../models/project.dart';
+import 'auto_fix_engine.dart';
 
 /// Local, offline project storage: one JSON file per project under
 /// `<app documents>/projects/<id>.json`. No account, no cloud, no keys.
@@ -31,6 +32,9 @@ class ProjectStorage {
       File('${(await _dir()).path}/${_safeId(id)}.json');
 
   Future<NewspaperProject> save(NewspaperProject project) async {
+    // Background Auto Fix: small errors are corrected before every
+    // save. News text is never deleted or rewritten.
+    AutoFixEngine.run(project);
     project.touch();
     project.renumberPages();
     final file = await _file(project.id);
@@ -66,7 +70,12 @@ class ProjectStorage {
     final file = await _file(id);
     if (!await file.exists()) return null;
     try {
-      return NewspaperProject.decode(await file.readAsString());
+      final project = NewspaperProject.decode(await file.readAsString());
+      // Background Auto Fix on open; persist only if something changed.
+      if (AutoFixEngine.run(project).changed) {
+        unawaited(save(project).catchError((_) => project));
+      }
+      return project;
     } catch (_) {
       return null; // corrupt file: report as missing, don't crash
     }
@@ -85,7 +94,12 @@ class ProjectStorage {
       await for (final e in dir.list()) {
         if (e is File && e.path.endsWith('.json')) {
           try {
-            out.add(NewspaperProject.decode(await e.readAsString()));
+            final project = NewspaperProject.decode(await e.readAsString());
+            // Background Auto Fix on open; persist only if changed.
+            if (AutoFixEngine.run(project).changed) {
+              unawaited(save(project).catchError((_) => project));
+            }
+            out.add(project);
           } catch (_) {
             // skip corrupt file
           }

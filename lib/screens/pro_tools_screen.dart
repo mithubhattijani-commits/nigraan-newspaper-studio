@@ -20,6 +20,7 @@ import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/project.dart';
 import '../services/designer_tools_service.dart';
 import '../services/ml_inference_service.dart';
@@ -741,6 +742,25 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
     }
   }
 
+  Future<void> _autoFix() async {
+    if (_preflightBusy) return;
+    final urdu = AppLanguage.isUrdu;
+    final result = autoFixProject(widget.project);
+    widget.project.touch();
+    await _runPreflight();
+    if (!mounted) return;
+    final remaining =
+        _preflight?.values.fold(0, (sum, l) => sum + l.length) ?? 0;
+    _snack(
+      urdu
+          ? 'آٹو فکس: ${result.total} مسئلے ٹھیک ہو گئے'
+                '${remaining > 0 ? '، $remaining باقی ہیں' : ''}۔ خبر حذف نہیں ہوئی۔'
+          : 'Auto Fix: ${result.total} issue(s) fixed'
+                '${remaining > 0 ? ', $remaining remaining' : ''}. '
+                'No news was deleted.',
+    );
+  }
+
   // -------------------------------------------------------------------------
   // Build
   // -------------------------------------------------------------------------
@@ -952,10 +972,15 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       ],
       _Tool.preflight => [
         chip(
-          'Run Preflight',
+          AppLanguage.isUrdu ? 'چیک کریں' : 'Run Preflight',
           Icons.fact_check_outlined,
           _preflightBusy ? null : _runPreflight,
           selected: true,
+        ),
+        chip(
+          AppLanguage.isUrdu ? 'آٹو فکس' : 'Auto Fix',
+          Icons.auto_fix_high,
+          _preflightBusy ? null : _autoFix,
         ),
       ],
     };
@@ -1556,8 +1581,12 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
                   PreflightSeverity.info => theme.colorScheme.outline,
                 },
               ),
-              title: Text(issue.message),
-              subtitle: Text('${issue.code.name} • ${issue.elementId}'),
+              title: Text(issue.displayTitle(AppLanguage.isUrdu)),
+              subtitle: Text(
+                '${issue.displayElement(AppLanguage.isUrdu)}\n'
+                '${issue.displayMessage(AppLanguage.isUrdu)}',
+              ),
+              isThreeLine: true,
             ),
         ],
       ],

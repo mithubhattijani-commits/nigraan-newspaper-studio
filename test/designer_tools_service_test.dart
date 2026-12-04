@@ -306,6 +306,74 @@ void main() {
       );
       expect(preflightPage(page([linked, bleed])), isEmpty);
     });
+
+    test('no false warnings: template margin, dense font, auto-fit', () {
+      final headline = el(
+        'h1',
+        type: 'headline',
+        x: 16,
+        y: 100,
+        w: 300,
+        h: 60,
+        text: 'یہ ایک ہیڈ لائن ہے',
+        extra: {'autoFit': true},
+      )..fontSize = 40;
+      final dense = el('d1', x: 16, y: 200, w: 300, h: 80, text: 'خبر کا متن')
+        ..fontSize = 6;
+      expect(preflightPage(page([headline, dense])), isEmpty);
+    });
+
+    test('issue names are clean English/Urdu, no technical ids', () {
+      final issues = preflightPage(
+        page([el('photo-123', type: 'image', x: 24, y: 24)]),
+      );
+      final issue = issues.single;
+      expect(issue.displayTitle(false), 'Photo box is empty');
+      expect(issue.displayTitle(true), isNotEmpty);
+      expect(issue.displayElement(false), 'Photo box');
+      expect(issue.displayTitle(false), isNot(contains('photo-123')));
+      expect(issue.displayMessage(false), isNot(contains('missingPhoto')));
+    });
+
+    test('auto fix: empty boxes, margin, font, overflow; news kept', () {
+      final story = 'یہ خبر کا مکمل متن ہے جو حذف نہیں ہونا چاہیے۔ ' * 8;
+      final over = el('over', x: 4, y: 24, w: 220, h: 40, text: story)
+        ..fontSize = 14;
+      final tiny = el('tiny', x: 24, y: 500, w: 220, h: 60, text: 'چھوٹا متن')
+        ..fontSize = 4;
+      final p = page([
+        over,
+        tiny,
+        el('photo', type: 'image', x: 24, y: 600, text: ''),
+        el('empty', x: 24, y: 700, text: '  '),
+      ]);
+      final result = autoFixPage(p);
+      expect(result.emptyBoxesRemoved, 2);
+      expect(p.elements.map((e) => e.id), containsAll(['over', 'tiny']));
+      expect(over.text, story); // news never deleted/shortened
+      expect(over.x, greaterThanOrEqualTo(preflightSafeMargin));
+      expect(tiny.fontSize, preflightMinFontSize);
+      expect(
+        preflightPage(p).map((i) => i.code),
+        isNot(contains(PreflightCode.textOverflow)),
+      );
+      // Idempotent: background engine can run again safely.
+      expect(autoFixPage(p).total, 0);
+    });
+
+    test('auto fix project runs on every page', () {
+      final project = NewspaperProject(
+        id: 'proj',
+        pages: [
+          page([el('a', type: 'image', x: 24, y: 24, text: '')]),
+          page([el('b', x: 2, y: 24, text: 'خبر')]),
+        ],
+      );
+      final result = autoFixProject(project);
+      expect(result.emptyBoxesRemoved, 1);
+      expect(result.boxesMovedInside, 1);
+      expect(autoFixProject(project).total, 0);
+    });
   });
 
   group('master page + crop marks', () {
