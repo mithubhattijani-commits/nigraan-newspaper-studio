@@ -42,12 +42,12 @@ Future<void> addLineElement(WidgetTester tester) async {
 /// Tick tooltip se tap karo: Page setup line mein Portrait/
 /// Landscape ke selected segment par bhi Icons.check hota hai.
 Future<void> tapTick(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Tick — ek step wapas'));
+  await tester.tap(find.byTooltip('Tick — one step back'));
   await tester.pump();
 }
 
 Future<void> tapCross(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Cross — ek step wapas'));
+  await tester.tap(find.byTooltip('Cross — one step back'));
   await tester.pump();
 }
 
@@ -73,7 +73,7 @@ void main() {
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
-    expect(find.text('Khabar Paste'), findsNothing);
+    expect(find.text('News Paste'), findsNothing);
     expect(find.byIcon(Icons.check), findsNothing);
     expect(find.byIcon(Icons.close), findsNothing);
 
@@ -155,10 +155,10 @@ void main() {
     // Add groups: Text/Photo/Table aur Line/Banner merged.
     await tapLabel(tester, 'Add');
     for (final label in [
-      'Khabar Paste',
+      'News Paste',
       'Text/Photo/Table',
       'Line/Banner',
-      'Darja/Lead',
+      'Rank/Lead',
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
@@ -166,7 +166,7 @@ void main() {
     for (final label in ['Text', 'Image', 'Table']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
-    expect(find.text('Khabar Paste'), findsNothing);
+    expect(find.text('News Paste'), findsNothing);
 
     // Cross = ek step wapas (Add groups), phir Line/Banner.
     await tapCross(tester);
@@ -182,7 +182,7 @@ void main() {
     expect(find.text('Line'), findsNothing);
     await tapCross(tester);
     expect(find.text('Add'), findsOneWidget);
-    expect(find.text('Khabar Paste'), findsNothing);
+    expect(find.text('News Paste'), findsNothing);
   });
 
   testWidgets('Broadsheet preset aur Broadsheet size dono 8 columns', (
@@ -259,7 +259,7 @@ void main() {
     final before = project.pages.first.elements.length;
     await addTextElement(tester);
     expect(project.pages.first.elements.length, before + 1);
-    for (final label in ['Text Style', 'Rang', 'Border/Effects']) {
+    for (final label in ['Text Style', 'Colour', 'Border/Effects']) {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.byTooltip('Delete'), findsOneWidget);
@@ -355,7 +355,7 @@ void main() {
     await pumpDesigner(tester, project);
     await tester.tap(find.byIcon(Icons.image_outlined));
     await tester.pump();
-    expect(find.text('Photo badlein'), findsOneWidget);
+    expect(find.text('Change photo'), findsOneWidget);
     expect(find.text('Adjust'), findsOneWidget);
     expect(find.text('Box/Shape'), findsOneWidget);
     expect(find.byTooltip('Delete'), findsOneWidget);
@@ -372,7 +372,7 @@ void main() {
     expect(find.text('Photo zoom'), findsNWidgets(2));
     expect(find.text('Pan'), findsOneWidget);
     expect(find.text('Left / Right'), findsOneWidget);
-    expect(find.text('Upar / Neeche'), findsOneWidget);
+    expect(find.text('Up / Down'), findsOneWidget);
     expect(find.text('Reset'), findsOneWidget);
     // Double-tap recognizer ka timer khatam ho jaye.
     await tester.pump(const Duration(milliseconds: 500));
@@ -397,12 +397,12 @@ void main() {
             reason: '$label > ${entry.key}',
           );
         }
-        await tester.tap(find.byTooltip('Tick — ek step wapas'));
+        await tester.tap(find.byTooltip('Tick — one step back'));
         await tester.pump();
       }
 
       Future<void> toMain() async {
-        await tester.tap(find.byTooltip('Tick — ek step wapas'));
+        await tester.tap(find.byTooltip('Tick — one step back'));
         await tester.pump();
       }
 
@@ -410,7 +410,7 @@ void main() {
       await addTextElement(tester);
       for (final group in {
         'Text Style': {'Style': 1, 'Size': 1, 'Align': 1, 'Spacing': 1},
-        'Rang': {'Colour': 1, 'Highlight': 1},
+        'Colour': {'Colour': 1, 'Highlight': 1},
         'Border/Effects': {'Outline': 1, 'Shadow': 1, 'Border': 1},
       }.entries) {
         await openGroup(group.key, group.value);
@@ -435,7 +435,7 @@ void main() {
           'Gradient': 1,
           'Style': 1,
         },
-        'Columns/Wrap': {'Wrap': 1, 'Columns/Baqia': 2},
+        'Columns/Wrap': {'Wrap': 1, 'Columns/Continuation': 2},
       }.entries) {
         await openGroup(group.key, group.value);
       }
@@ -472,7 +472,7 @@ void main() {
 
       // Photo line render (photo select nahi hai).
       await tapLabel(tester, 'Photo');
-      expect(find.text('Photo lagayein'), findsOneWidget);
+      expect(find.text('Add photo'), findsOneWidget);
       await toMain();
 
       // Edit > Element: Lock/Delete/Duplicate merged group mein.

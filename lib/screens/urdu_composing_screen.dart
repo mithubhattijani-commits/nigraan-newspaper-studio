@@ -129,7 +129,7 @@ class _UrduComposingScreenState extends State<UrduComposingScreen> {
   void _addToPage() {
     final text = _controller.text.trim();
     if (text.isEmpty) {
-      _snack('Pehle text likhen / Write some text first');
+      _snack('Write some text first');
       return;
     }
     final page = _project.pages[_pageIndex];
@@ -196,7 +196,7 @@ class _UrduComposingScreenState extends State<UrduComposingScreen> {
                       );
                       if (mounted) _snack('Copied');
                     } catch (_) {
-                      if (mounted) _snack('Copy nahi ho saka');
+                      if (mounted) _snack('Could not copy');
                     }
                   },
           ),
@@ -243,7 +243,7 @@ class _UrduComposingScreenState extends State<UrduComposingScreen> {
               style: _style,
               decoration: const InputDecoration(
                 border: OutlineInputBorder(),
-                hintText: 'یہاں اردو / سنڌي لکھیں… (English bhi mix kar sakte hain)',
+                hintText: 'یہاں اردو / سنڌي لکھیں… (English can be mixed too)',
               ),
             ),
           ),
@@ -283,7 +283,7 @@ class _UrduComposingScreenState extends State<UrduComposingScreen> {
           ),
           const SizedBox(height: 4),
           const Text(
-            'Sindhi text: font mein Noto Naskh Arabic chunein, Sindhi haroof isi fallback se sahi dikhte hain.',
+            'Sindhi text: choose Noto Naskh Arabic as the font; Sindhi characters display correctly with this fallback.',
             style: TextStyle(fontSize: 12),
           ),
           const SizedBox(height: 12),

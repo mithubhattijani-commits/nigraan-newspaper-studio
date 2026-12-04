@@ -50,7 +50,7 @@ class UserTemplate {
 
   factory UserTemplate.fromJson(Map<String, dynamic> json) => UserTemplate(
     id: '${json['id'] ?? newId('tpl')}',
-    name: '${json['name'] ?? 'Mera Template'}',
+    name: '${json['name'] ?? 'My Template'}',
     createdAt: DateTime.tryParse('${json['createdAt'] ?? ''}'),
     updatedAt: DateTime.tryParse('${json['updatedAt'] ?? ''}'),
     page: NewspaperPage.fromJson(
@@ -99,7 +99,7 @@ class UserTemplateStorage {
     final snapshot = NewspaperPage.fromJson(page.toJson());
     final t = UserTemplate(
       id: newId('tpl'),
-      name: name.trim().isEmpty ? 'Mera Template' : name.trim(),
+      name: name.trim().isEmpty ? 'My Template' : name.trim(),
       page: snapshot,
     );
     await _write(t);
@@ -160,18 +160,18 @@ Future<UserTemplate?> showSaveTemplateDialog(
   NewspaperPage page,
 ) async {
   final controller = TextEditingController(
-    text: 'Mera Template ${DateTime.now().day}/${DateTime.now().month}',
+    text: 'My Template ${DateTime.now().day}/${DateTime.now().month}',
   );
   final name = await showDialog<String>(
     context: context,
     builder: (context) => AlertDialog(
-      title: const Text('Template save karein'),
+      title: const Text('Save template'),
       content: TextField(
         controller: controller,
         autofocus: true,
         decoration: const InputDecoration(
-          labelText: 'Template ka naam',
-          hintText: 'Masalan: Front Page Mera Design',
+          labelText: 'Template name',
+          hintText: 'Example: Front Page My Design',
         ),
         onSubmitted: (v) => Navigator.pop(context, v),
       ),
@@ -195,16 +195,16 @@ Future<UserTemplate?> showSaveTemplateDialog(
       name,
     );
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('"${saved.name}" template save ho gaya')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('"${saved.name}" template saved')));
     }
     return saved;
   } catch (_) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Template save nahi ho saka')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Could not save template')));
     }
     return null;
   }

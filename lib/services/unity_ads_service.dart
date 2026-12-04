@@ -5,10 +5,9 @@
 //   init no-op, banner zero-height, interstitial kabhi nahi.
 // - testMode = false (production): real IDs ke baad real ads.
 // - Banner: Home ke neeche, load na ho to jagah nahi gherata.
-// - Interstitial: app open par (cold start mein ek dafa) aur PDF
-//   share ke baad — dono par STRICT cap: max 1 interstitial per
-//   2 hours, SharedPreferences mein persisted (restart ke baad bhi).
-//   USER COMFORT > REVENUE: shak ho to kam ads dikhao.
+// - Interstitial: app open par har cold start mein ek dafa aur
+//   har PDF complete/share/print ke baad. User requirement par
+//   koi frequency cap nahi hai.
 // - Har show best-effort hai: fail load/show silent no-op hai,
 //   kabhi error dialog nahi, kabhi navigation block nahi.
 
@@ -16,7 +15,6 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:unity_ads_plugin/unity_ads_plugin.dart';
 
 import '../config/ads_config.dart';
@@ -33,20 +31,6 @@ class UnityAdsService {
   static bool _appOpenTried = false;
   static bool _appOpenRetried = false;
 
-  // ---- Interstitial frequency cap (Doner pattern) ----
-  // STRICT: max 1 interstitial per 2 hours (app-open + PDF dono
-  // triggers isi ek cap ko share karte hain).
-  static DateTime? _lastInterstitialAt;
-  static const Duration minInterstitialGap = Duration(hours: 2);
-  static const String _prefsKeyLastAd =
-      'newspaper_unity_last_interstitial_at_ms';
-
-  /// Cap ka pure rule (test ke liye alag rakha hai).
-  static bool interstitialCapAllows(DateTime? lastShownAt, DateTime now) {
-    if (lastShownAt == null) return true;
-    return now.difference(lastShownAt) >= minInterstitialGap;
-  }
-
   static bool get isInitialized => _initialized;
 
   /// Widget tests mein platform-view banner/timer nahi chalana.
@@ -59,7 +43,6 @@ class UnityAdsService {
     if (!AdsConfig.isConfigured || _isTest) return;
     if (_initialized || _initFailed || _initStarted) return;
     _initStarted = true;
-    unawaited(_loadCapState());
     try {
       final completer = Completer<void>();
       UnityAds.init(
@@ -83,32 +66,6 @@ class UnityAdsService {
       }
     } catch (_) {
       _initFailed = true;
-    }
-  }
-
-  static Future<void> _loadCapState() async {
-    try {
-      final prefs = await SharedPreferences.getInstance()
-          .timeout(const Duration(seconds: 5));
-      final millis = prefs.getInt(_prefsKeyLastAd);
-      if (millis != null && millis > 0) {
-        _lastInterstitialAt = DateTime.fromMillisecondsSinceEpoch(millis);
-      }
-    } catch (_) {
-      // Prefs na milein to cap memory mein hi rahega.
-    }
-  }
-
-  static Future<void> _saveCapState() async {
-    try {
-      final prefs = await SharedPreferences.getInstance()
-          .timeout(const Duration(seconds: 5));
-      final last = _lastInterstitialAt;
-      if (last != null) {
-        await prefs.setInt(_prefsKeyLastAd, last.millisecondsSinceEpoch);
-      }
-    } catch (_) {
-      // Silent: cap persistence best-effort hai.
     }
   }
 
@@ -137,7 +94,7 @@ class UnityAdsService {
     }
   }
 
-  /// App-open interstitial: cold start mein ek dafa, cap ke andar.
+  /// App-open interstitial: har cold start mein ek dafa, baghair cap.
   /// Home ke first frame ke baad call karen; startup kabhi block
   /// nahi hota, fail ho to silent no-op.
   static void showAppOpenInterstitial() {
@@ -156,32 +113,40 @@ class UnityAdsService {
       }
       return;
     }
-    _maybeShowInterstitial();
+    _showInterstitial();
   }
 
-  /// PDF share ho jane ke BAAD call karen (kaam pehle, ad baad
-  /// mein). Cap ke andar ho tabhi dikhega; fail silent hai.
+  /// PDF complete/share/print ke BAAD call karen. Har PDF par
+  /// interstitial try hota hai; koi 2-hour cap nahi.
   static void maybeShowPdfInterstitial() {
-    if (!AdsConfig.isConfigured || _isTest || !_initialized) return;
-    _maybeShowInterstitial();
-  }
-
-  static void _maybeShowInterstitial() {
-    if (!interstitialCapAllows(_lastInterstitialAt, DateTime.now())) {
+    if (!AdsConfig.isConfigured || _isTest) return;
+    if (!_initialized) {
+      unawaited(init().then((_) => _showInterstitial()));
       return;
     }
+    _showInterstitial();
+  }
+
+  static void _showInterstitial({bool retry = true}) {
     try {
       UnityAds.showVideoAd(
         placementId: AdsConfig.interstitialPlacementId,
-        onStart: (placementId) {
-          _lastInterstitialAt = DateTime.now();
-          unawaited(_saveCapState());
-        },
+        onStart: (placementId) {},
         onClick: (placementId) {},
         onSkipped: (placementId) => unawaited(_loadInterstitial()),
         onComplete: (placementId) => unawaited(_loadInterstitial()),
-        onFailed: (placementId, error, message) =>
-            unawaited(_loadInterstitial()),
+        onFailed: (placementId, error, message) {
+          unawaited(
+            _loadInterstitial().then((_) {
+              if (retry) {
+                Future.delayed(
+                  const Duration(seconds: 2),
+                  () => _showInterstitial(retry: false),
+                );
+              }
+            }),
+          );
+        },
       );
     } catch (_) {
       unawaited(_loadInterstitial());

@@ -87,7 +87,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
       _project.touch();
     });
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('${page.name} add ho gaya')));
+        .showSnackBar(SnackBar(content: Text('${page.name} added')));
   }
 
   void _duplicatePage(int index) {
@@ -98,7 +98,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
   Future<void> _deletePage(int index) async {
     if (_project.pages.length <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Kam az kam ek page rehna chahiye')),
+        const SnackBar(content: Text('At least one page must remain')),
       );
       return;
     }
@@ -107,9 +107,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Delete "${page.name}"?'),
-        content: const Text(
-          'Yeh page aur is ke tamam elements delete ho jayenge.',
-        ),
+        content: const Text('This page and all its elements will be deleted.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -211,7 +209,7 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
                       value: PageSizes.customId,
                       title: const Text('Custom'),
                       subtitle: Text(
-                        'Har side ${PageSizes.minCustomMm.toInt()}–'
+                        'Each side ${PageSizes.minCustomMm.toInt()}–'
                         '${PageSizes.maxCustomMm.toInt()} mm',
                       ),
                       contentPadding: EdgeInsets.zero,
@@ -376,8 +374,8 @@ class _PageManagerScreenState extends State<PageManagerScreen> {
             child: Align(
               alignment: Alignment.centerLeft,
               child: Text(
-                'Page par tap karen designer khulne ke liye. '
-                'Handle drag kar ke order badlen.',
+                'Tap a page to open the designer. '
+                'Drag the handle to change the order.',
               ),
             ),
           ),

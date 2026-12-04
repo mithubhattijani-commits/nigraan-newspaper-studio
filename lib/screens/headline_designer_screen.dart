@@ -105,7 +105,7 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
     try {
       await _importFontInner();
     } catch (e) {
-      if (mounted) _snack('Font import fail: $e');
+      if (mounted) _snack('Font import failed: $e');
     }
   }
 
@@ -126,7 +126,7 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
     final family = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Font ka naam'),
+        title: const Text('Font name'),
         content: TextField(
           controller: nameController,
           autofocus: true,
@@ -153,9 +153,9 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
       await CustomFontService.importFont(path, family);
       await _loadSaved();
       _update(_style.copyWith(fontFamily: family));
-      _snack('Font "$family" import ho gaya');
+      _snack('Font "$family" imported');
     } catch (e) {
-      _snack('Font import fail: $e');
+      _snack('Font import failed: $e');
     }
   }
 
@@ -164,13 +164,13 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Style preset save karein'),
+        title: const Text('Save style preset'),
         content: TextField(
           controller: nameController,
           autofocus: true,
           decoration: const InputDecoration(
             border: OutlineInputBorder(),
-            hintText: 'Preset ka naam',
+            hintText: 'Preset name',
           ),
         ),
         actions: [
@@ -196,7 +196,7 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
       await StylePresetStore.saveCustom(_customPresets);
     } catch (_) {}
     if (mounted) {
-      _snack('Preset "$name" save ho gaya — ab reuse kar sakte hain');
+      _snack('Preset "$name" saved — you can reuse it now');
     }
   }
 
@@ -214,7 +214,7 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
   void _addToPage() {
     final text = _controller.text.trim();
     if (text.isEmpty) {
-      _snack('Pehle headline likhen / Write a headline first');
+      _snack('Write a headline first');
       return;
     }
     final page = _project.pages[_pageIndex];
@@ -346,20 +346,20 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
     );
     final warnings = <String>[
       if (est.linesNeeded > 2)
-        'Is size par ${est.linesNeeded} lines lagen gi — '
-            '${sug.fontSize.round()}pt par 2 line mein aye gi.',
+        'At this size it will take ${est.linesNeeded} lines — '
+            'at ${sug.fontSize.round()}pt it fits in 2 lines.',
       if (_style.letterSpacing > 0.2 && hasUrduScript(text))
-        'Letter spacing Urdu haroof ka jor tor deti hai — 0 rakhen.',
+        'Letter spacing breaks Urdu letter joins — keep it at 0.',
       if ((_style.fontFamily == 'Noto Nastaliq Urdu' ||
               _style.fontFamily == 'Gulzar') &&
           _style.lineHeight < 1.35)
-        'Line spacing kam hai — Nastaliq lines kat sakti hain.',
+        'Line spacing is low — Nastaliq lines may be clipped.',
       if (contrastRatio(
             _style.colorValue,
             _style.backgroundColorValue ?? 0xFFFFFFFF,
           ) <
           3)
-        'Text/background contrast kam hai — parhna mushkil ho ga.',
+        'Text/background contrast is low — it will be hard to read.',
     ];
     return Card(
       child: Padding(
@@ -368,10 +368,10 @@ class _HeadlineDesignerScreenState extends State<HeadlineDesignerScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Assistant: is page width ke liye munasib size '
-              '~${sug.fontSize.round()}pt hai '
-              '(abhi ${_style.fontSize.round()}pt, '
-              '${est.linesNeeded} line). Text nahi badla gaya.',
+              'Assistant: suitable size for this page width is '
+              '~${sug.fontSize.round()}pt '
+              '(currently ${_style.fontSize.round()}pt, '
+              '${est.linesNeeded} line(s)). The text was not changed.',
             ),
             for (final w in warnings)
               Padding(

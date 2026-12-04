@@ -81,14 +81,14 @@ class EffectiveDpi {
   /// Short Roman-Urdu message the UI can show as-is.
   String get message => switch (warning) {
         DpiWarning.excellent =>
-          'Photo print ke liye bohat sharp hai (${dpi.round()} DPI).',
+          'Photo is very sharp for print (${dpi.round()} DPI).',
         DpiWarning.good =>
-          'Photo newspaper print ke liye theek hai (${dpi.round()} DPI).',
+          'Photo is suitable for newspaper print (${dpi.round()} DPI).',
         DpiWarning.low =>
           'Photo thodi dhundli chhapegi (${dpi.round()} DPI). '
               'Box chhota karen ya bari photo lagayen.',
         DpiWarning.tooLow =>
-          'Photo print mein bohat dhundli hogi (${dpi.round()} DPI). '
+          'Photo will look very blurry in print (${dpi.round()} DPI). '
               'Bari photo lagayen ya box chhota karen.',
       };
 

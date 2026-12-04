@@ -46,16 +46,23 @@ class _CuttingMakerScreenState extends State<CuttingMakerScreen> {
     // Prefill: pehli headline + pehla text element (selected khabar).
     for (final page in widget.project.pages) {
       for (final e in page.elements) {
-        if (_headline.text.isEmpty && e.type == 'headline' && e.text.trim().isNotEmpty) {
+        if (_headline.text.isEmpty &&
+            e.type == 'headline' &&
+            e.text.trim().isNotEmpty) {
           _headline.text = e.text.trim();
-        } else if (_body.text.isEmpty && e.type == 'text' && e.text.trim().length > 40) {
+        } else if (_body.text.isEmpty &&
+            e.type == 'text' &&
+            e.text.trim().length > 40) {
           _body.text = e.text.trim();
         }
       }
     }
-    ProjectStorage.instance.loadBranding().then((b) {
-      if (mounted) setState(() => _branding = b);
-    }).catchError((_) {});
+    ProjectStorage.instance
+        .loadBranding()
+        .then((b) {
+          if (mounted) setState(() => _branding = b);
+        })
+        .catchError((_) {});
   }
 
   @override
@@ -80,14 +87,18 @@ class _CuttingMakerScreenState extends State<CuttingMakerScreen> {
       final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
       final dir = await getTemporaryDirectory();
       final file = File(
-          '${dir.path}/nigraan-cutting-${DateTime.now().millisecondsSinceEpoch}.png');
+        '${dir.path}/nigraan-cutting-${DateTime.now().millisecondsSinceEpoch}.png',
+      );
       await file.writeAsBytes(bytes!.buffer.asUint8List());
-      await _shareImage(file.path,
-          '${_branding.newspaperName} — ${_headline.text.trim()}');
+      await _shareImage(
+        file.path,
+        '${_branding.newspaperName} — ${_headline.text.trim()}',
+      );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Cutting share nahi ho saki: $e')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not share cutting: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -111,59 +122,73 @@ class _CuttingMakerScreenState extends State<CuttingMakerScreen> {
             if (_template != 1) ...[
               Directionality(
                 textDirection: TextDirection.rtl,
-                child: Text(_branding.newspaperName,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontFamily: _font,
-                        fontFamilyFallback: _fonts,
-                        fontSize: 34,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.black)),
+                child: Text(
+                  _branding.newspaperName,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: _font,
+                    fontFamilyFallback: _fonts,
+                    fontSize: 34,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.black,
+                  ),
+                ),
               ),
               Directionality(
                 textDirection: TextDirection.rtl,
-                child: Text(_branding.tagline,
-                    style: TextStyle(
-                        fontFamily: _font,
-                        fontFamilyFallback: _fonts,
-                        fontSize: 15,
-                        color: Colors.black87)),
+                child: Text(
+                  _branding.tagline,
+                  style: TextStyle(
+                    fontFamily: _font,
+                    fontFamilyFallback: _fonts,
+                    fontSize: 15,
+                    color: Colors.black87,
+                  ),
+                ),
               ),
               if (_showDate)
                 Text(
-                    [_date, _branding.edition, _branding.website]
-                        .where((s) => s.isNotEmpty)
-                        .join('  •  '),
-                    style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  [
+                    _date,
+                    _branding.edition,
+                    _branding.website,
+                  ].where((s) => s.isNotEmpty).join('  •  '),
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
               const Divider(thickness: 2, color: Colors.black),
             ],
             Directionality(
               textDirection: TextDirection.rtl,
               child: Text(
-                  _headline.text.trim().isEmpty
-                      ? 'سرخی یہاں لکھیں'
-                      : _headline.text.trim(),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontFamily: _font,
-                      fontFamilyFallback: _fonts,
-                      fontSize: 28,
-                      height: 1.7,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black)),
+                _headline.text.trim().isEmpty
+                    ? 'سرخی یہاں لکھیں'
+                    : _headline.text.trim(),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: _font,
+                  fontFamilyFallback: _fonts,
+                  fontSize: 28,
+                  height: 1.7,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black,
+                ),
+              ),
             ),
             if (_body.text.trim().isNotEmpty) ...[
               const SizedBox(height: 8),
               Directionality(
                 textDirection: TextDirection.rtl,
-                child: Text(_body.text.trim(),
-                    textAlign: TextAlign.justify,
-                    style: TextStyle(
-                        fontFamily: _font,
-                        fontFamilyFallback: _fonts,
-                        fontSize: 16,
-                        height: 1.9,
-                        color: Colors.black)),
+                child: Text(
+                  _body.text.trim(),
+                  textAlign: TextAlign.justify,
+                  style: TextStyle(
+                    fontFamily: _font,
+                    fontFamilyFallback: _fonts,
+                    fontSize: 16,
+                    height: 1.9,
+                    color: Colors.black,
+                  ),
+                ),
               ),
             ],
           ],
@@ -179,33 +204,42 @@ class _CuttingMakerScreenState extends State<CuttingMakerScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Wrap(spacing: 8, children: [
-            for (final (i, label) in [
-              (0, 'Masthead + Date'),
-              (1, 'Sirf Khabar'),
-              (2, 'Social Share'),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected: _template == i,
-                onSelected: (_) => setState(() => _template = i),
-              ),
-          ]),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final (i, label) in [
+                (0, 'Masthead + Date'),
+                (1, 'News Only'),
+                (2, 'Social Share'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _template == i,
+                  onSelected: (_) => setState(() => _template = i),
+                ),
+            ],
+          ),
           const SizedBox(height: 12),
           // Font preview ke saath picker (Sindhi: Naskh fallback)
-          Wrap(spacing: 8, children: [
-            for (final f in _fonts)
-              ChoiceChip(
-                label: Text('اردو سنڌي — $f',
-                    style: TextStyle(fontFamily: f, fontFamilyFallback: _fonts)),
-                selected: _font == f,
-                onSelected: (_) => setState(() => _font = f),
-              ),
-          ]),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final f in _fonts)
+                ChoiceChip(
+                  label: Text(
+                    'اردو سنڌي — $f',
+                    style: TextStyle(fontFamily: f, fontFamilyFallback: _fonts),
+                  ),
+                  selected: _font == f,
+                  onSelected: (_) => setState(() => _font = f),
+                ),
+            ],
+          ),
           const SizedBox(height: 4),
           const Text(
-              'Sindhi text ke liye Noto Naskh Arabic chunein — Sindhi haroof isi fallback se sahi dikhte hain.',
-              style: TextStyle(fontSize: 12)),
+            'For Sindhi text, choose Noto Naskh Arabic — Sindhi characters display correctly with this fallback.',
+            style: TextStyle(fontSize: 12),
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _headline,
@@ -219,24 +253,29 @@ class _CuttingMakerScreenState extends State<CuttingMakerScreen> {
             textDirection: TextDirection.rtl,
             maxLines: 5,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(labelText: 'Khabar / خبر'),
+            decoration: const InputDecoration(labelText: 'News / خبر'),
           ),
-          Row(children: [
-            const Text('Date dikhayein'),
-            Switch(
+          Row(
+            children: [
+              const Text('Show date'),
+              Switch(
                 value: _showDate,
-                onChanged: (v) => setState(() => _showDate = v)),
-            const Text('Border'),
-            Switch(
-                value: _border, onChanged: (v) => setState(() => _border = v)),
-          ]),
+                onChanged: (v) => setState(() => _showDate = v),
+              ),
+              const Text('Border'),
+              Switch(
+                value: _border,
+                onChanged: (v) => setState(() => _border = v),
+              ),
+            ],
+          ),
           const SizedBox(height: 8),
           Center(child: _cutting()),
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: _busy ? null : _share,
             icon: const Icon(Icons.share),
-            label: Text(_busy ? 'Cutting ban rahi hai…' : 'Cutting Image Share Karein'),
+            label: Text(_busy ? 'Creating cutting…' : 'Share Cutting Image'),
           ),
         ],
       ),
@@ -284,7 +323,7 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
     ('Shadow 3D', Colors.white, Colors.black),
   ];
   static const _shapes = [
-    ('none', 'Koi nahi'),
+    ('none', 'None'),
     ('globe', 'Globe'),
     ('star', 'Star'),
     ('circle', 'Circle'),
@@ -360,9 +399,7 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
       final docs = await getApplicationDocumentsDirectory();
       final dir = Directory('${docs.path}/masthead');
       if (!await dir.exists()) await dir.create(recursive: true);
-      final ext = file.path.contains('.')
-          ? file.path.split('.').last
-          : 'png';
+      final ext = file.path.contains('.') ? file.path.split('.').last : 'png';
       final dest = File(
         '${dir.path}/logo-${DateTime.now().millisecondsSinceEpoch}.$ext',
       );
@@ -370,9 +407,8 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
       if (mounted) setState(() => _logoPath = dest.path);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Logo import nahi ho saka: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not import logo: $e')));
       }
     }
   }
@@ -436,15 +472,14 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Masthead save ho gaya aur project par lag gaya.'),
+            content: Text('Masthead saved and applied to the project.'),
           ),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Save nahi ho saka: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not save: $e')));
       }
     }
   }
@@ -464,9 +499,8 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
       await _shareImage(file.path, _name.text.trim());
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Share nahi ho saka: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not share: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -534,10 +568,7 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
       color: _styles[_style].$1 == 'Outline' ? Colors.white : fg,
       shadows: [
         if (_outline > 0) ...[
-          Shadow(
-            offset: Offset(_outline, 0),
-            color: Colors.black,
-          ),
+          Shadow(offset: Offset(_outline, 0), color: Colors.black),
           Shadow(offset: Offset(-_outline, 0), color: Colors.black),
           Shadow(offset: Offset(0, _outline), color: Colors.black),
           Shadow(offset: Offset(0, -_outline), color: Colors.black),
@@ -610,13 +641,13 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
                 child: OutlinedButton.icon(
                   onPressed: _importLogo,
                   icon: const Icon(Icons.image_outlined),
-                  label: const Text('Logo image import'),
+                  label: const Text('Import logo image'),
                 ),
               ),
               if (_logoPath != null) ...[
                 const SizedBox(width: 8),
                 IconButton(
-                  tooltip: 'Logo hatayein',
+                  tooltip: 'Remove logo',
                   onPressed: () => setState(() => _logoPath = null),
                   icon: const Icon(Icons.delete_outline),
                 ),
@@ -625,7 +656,7 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
           ),
           const SizedBox(height: 8),
           _slider(
-            'Naam size',
+            'Name size',
             _fontSize,
             28,
             72,
@@ -638,15 +669,9 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
             4,
             (v) => setState(() => _outline = v),
           ),
-          _slider(
-            'Shadow',
-            _shadow,
-            0,
-            12,
-            (v) => setState(() => _shadow = v),
-          ),
+          _slider('Shadow', _shadow, 0, 12, (v) => setState(() => _shadow = v)),
           const SizedBox(height: 8),
-          _field(_name, 'Akhbar ka naam', rtl: true),
+          _field(_name, 'Newspaper name', rtl: true),
           _field(_tagline, 'Tagline', rtl: true),
           Row(
             children: [
@@ -715,9 +740,7 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
                     ),
                   ),
                   Divider(
-                    color: _styles[_style].$1 == 'Outline'
-                        ? Colors.black
-                        : fg,
+                    color: _styles[_style].$1 == 'Outline' ? Colors.black : fg,
                     thickness: 2,
                   ),
                   Text(
@@ -737,13 +760,13 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
           FilledButton.icon(
             onPressed: _save,
             icon: const Icon(Icons.save),
-            label: const Text('Masthead Save + Project Par Lagayein'),
+            label: const Text('Save Masthead + Apply to Project'),
           ),
           const SizedBox(height: 8),
           OutlinedButton.icon(
             onPressed: _busy ? null : _share,
             icon: const Icon(Icons.share),
-            label: const Text('Masthead Image Share Karein'),
+            label: const Text('Share Masthead Image'),
           ),
         ],
       ),
@@ -766,19 +789,16 @@ class _MastheadMakerScreenState extends State<MastheadMakerScreen> {
     ],
   );
 
-  Widget _field(
-    TextEditingController c,
-    String label, {
-    bool rtl = false,
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextField(
-      controller: c,
-      textDirection: rtl ? TextDirection.rtl : null,
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(labelText: label),
-    ),
-  );
+  Widget _field(TextEditingController c, String label, {bool rtl = false}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: TextField(
+          controller: c,
+          textDirection: rtl ? TextDirection.rtl : null,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(labelText: label),
+        ),
+      );
 }
 
 /// Globe badge: circle with latitude/longitude lines, newspaper style.
@@ -802,19 +822,11 @@ class _GlobePainter extends CustomPainter {
     );
     for (final f in [0.45, 0.8]) {
       canvas.drawOval(
-        Rect.fromCenter(
-          center: center,
-          width: r * 2 * f,
-          height: r * 2,
-        ),
+        Rect.fromCenter(center: center, width: r * 2 * f, height: r * 2),
         paint,
       );
       canvas.drawOval(
-        Rect.fromCenter(
-          center: center,
-          width: r * 2,
-          height: r * 2 * f,
-        ),
+        Rect.fromCenter(center: center, width: r * 2, height: r * 2 * f),
         paint,
       );
     }

@@ -453,21 +453,21 @@ LayoutSuggestion suggestLayout({
   );
   if (visibleLength(headline) > 90) {
     warnings.add(
-      'Headline bohat lambi hai (${visibleLength(headline)} haroof) — '
-      'size ${headlineSug.fontSize.round()}pt rakha hai, phir bhi '
-      '${headlineSug.estimatedLines} line(s) lagen gi.',
+      'Headline is very long (${visibleLength(headline)} characters) — '
+      'set at ${headlineSug.fontSize.round()}pt it still takes '
+      '${headlineSug.estimatedLines} line(s).',
     );
   }
   if (!headlineSug.fits) {
     warnings.add(
-      'Headline is column width mein 2 line se zyada le gi — '
-      'zyada columns dein ya headline editor khud choti kare.',
+      'Headline will take more than 2 lines at this column width — '
+      'give it more columns or let the editor shorten the headline.',
     );
   }
 
   final bodyHeight = bodyHeightFor(columns);
   if (body.trim().isEmpty) {
-    warnings.add('Sirf headline hai, body text nahi mila.');
+    warnings.add('Only a headline; no body text found.');
   }
 
   AssistantRect? photoRect;
@@ -491,8 +491,8 @@ LayoutSuggestion suggestLayout({
       );
       if (dpi < 150) {
         warnings.add(
-          'Photo is size par ~${dpi.round()} DPI hai (150 se kam) — '
-          'print mein dhundli ho sakti hai; choti rakhen ya bari photo lein.',
+          'Photo is ~${dpi.round()} DPI at this size (below 150) — '
+          'it may print blurry; keep it smaller or use a larger photo.',
         );
       }
     }
@@ -505,9 +505,9 @@ LayoutSuggestion suggestLayout({
   final fitsPage = topY + totalHeight <= pageHeight - margin;
   if (!fitsPage) {
     warnings.add(
-      'Ye story is page par poori nahi aye gi '
-      '(~${totalHeight.round()} units chahiye) — baqia doosre page par '
-      'le jayen ya columns barhayen. Text kata nahi gaya.',
+      'This story will not fit fully on this page '
+      '(needs ~${totalHeight.round()} units) — move the continuation to another page '
+      'or add columns. No text was cut.',
     );
   }
   return LayoutSuggestion(
@@ -617,8 +617,8 @@ PhotoPlacement suggestPhotoPlacement(
   final overlaps = bestOverlap > 0;
   if (overlaps) {
     warnings.add(
-      'Page par photo ke liye khali jagah nahi mili — ye jagah sab se '
-      'kam overlap wali hai; pehle kuch jagah khali karen.',
+      'No free space for a photo on the page — this spot has the '
+      'least overlap; free up some space first.',
     );
   }
   double? dpi;
@@ -626,8 +626,8 @@ PhotoPlacement suggestPhotoPlacement(
     dpi = math.min(photoPixels.$1 / (pw / 96), photoPixels.$2 / (ph / 96));
     if (dpi < 150) {
       warnings.add(
-        'Photo is size par ~${dpi.round()} DPI hai (150 se kam) — '
-        'choti rakhen ya zyada resolution wali photo lein.',
+        'Photo is ~${dpi.round()} DPI at this size (below 150) — '
+        'keep it smaller or use a higher-resolution photo.',
       );
     }
   }
@@ -705,8 +705,8 @@ List<AssistantIssue> auditPage(
       AssistantCode.mastheadMissing,
       AssistantSeverity.warning,
       null,
-      'Pehle page par masthead (peshani) nahi hai.',
-      suggestion: 'Masthead Maker ya master page se peshani lagayen.',
+      'No masthead on the first page.',
+      suggestion: 'Add a masthead from Masthead Maker or the master page.',
     );
   }
   if (mastheads.length > 1) {
@@ -714,7 +714,7 @@ List<AssistantIssue> auditPage(
       AssistantCode.mastheadDuplicate,
       AssistantSeverity.warning,
       mastheads.last,
-      'Page par ${mastheads.length} masthead hain — ek hi hona chahiye.',
+      'Page has ${mastheads.length} mastheads — there should be only one.',
     );
   }
   for (final m in mastheads) {
@@ -723,7 +723,7 @@ List<AssistantIssue> auditPage(
         AssistantCode.mastheadEmpty,
         AssistantSeverity.warning,
         m,
-        'Masthead khali hai — default naam print ho ga.',
+        'Masthead is empty — the default name will print.',
       );
     }
     if (m.y > math.max(140.0, page.height * 0.16)) {
@@ -731,8 +731,8 @@ List<AssistantIssue> auditPage(
         AssistantCode.mastheadNotAtTop,
         AssistantSeverity.warning,
         m,
-        'Masthead page ke top par nahi hai (y=${m.y.round()}).',
-        suggestion: 'Peshani hamesha sab se upar rakhen.',
+        'Masthead is not at the top of the page (y=${m.y.round()}).',
+        suggestion: 'Always keep the masthead at the very top.',
       );
     }
     // Renderer uses FittedBox(scaleDown) + maxLines 1: an over-wide
@@ -748,9 +748,9 @@ List<AssistantIssue> auditPage(
         AssistantCode.mastheadTextShrinks,
         effective < 28 ? AssistantSeverity.error : AssistantSeverity.warning,
         m,
-        'Masthead ka naam box se bara hai — print mein khud '
-        '~${effective.round()}pt tak chota ho jaye ga.',
-        suggestion: 'Masthead box chaura karen ya font size kam karen.',
+        'Masthead name is wider than its box — in print it will shrink to '
+        'about ~${effective.round()}pt.',
+        suggestion: 'Widen the masthead box or reduce the font size.',
       );
     }
   }
@@ -772,7 +772,7 @@ List<AssistantIssue> auditPage(
           AssistantCode.photoMissing,
           AssistantSeverity.error,
           e,
-          'Photo box khali hai — photo lagayen ya box hata dein.',
+          'Photo box is empty — add a photo or remove the box.',
         );
       } else {
         final px = imagePixelSizes[e.id];
@@ -783,8 +783,9 @@ List<AssistantIssue> auditPage(
               AssistantCode.photoLowDpi,
               AssistantSeverity.warning,
               e,
-              'Photo ~${dpi.round()} DPI hai (minimum ${minDpi.round()}).',
-              suggestion: 'Photo choti karen ya bari resolution wali lein.',
+              'Photo is ~${dpi.round()} DPI (minimum ${minDpi.round()}).',
+              suggestion:
+                  'Make the photo smaller or use a higher-resolution one.',
             );
           }
           // Cover-fit crops the mismatch away; flag heavy silent crop.
@@ -798,9 +799,9 @@ List<AssistantIssue> auditPage(
               AssistantCode.photoExcessiveCrop,
               AssistantSeverity.warning,
               e,
-              'Photo ka ~${(crop * 100).round()}% hissa box ke size ki '
-              'wajah se kat jaye ga.',
-              suggestion: 'Box ka ratio photo jaisa karen (crop tool).',
+              'About ~${(crop * 100).round()}% of the photo will be cropped due to the box size'
+              '.',
+              suggestion: 'Match the box ratio to the photo (crop tool).',
             );
           }
         }
@@ -809,8 +810,8 @@ List<AssistantIssue> auditPage(
             AssistantCode.photoTooSmall,
             AssistantSeverity.info,
             e,
-            'Photo bohat choti hai (${e.width.round()}x${e.height.round()}) '
-            '— print mein tafseel nazar nahi aye gi.',
+            'Photo is very small (${e.width.round()}x${e.height.round()}) '
+            '— detail will not show in print.',
           );
         }
         if (e.text.trim().isEmpty) {
@@ -818,7 +819,7 @@ List<AssistantIssue> auditPage(
             AssistantCode.photoNoCaption,
             AssistantSeverity.info,
             e,
-            'Photo ka caption nahi hai.',
+            'Photo has no caption.',
           );
         }
       }
@@ -834,8 +835,8 @@ List<AssistantIssue> auditPage(
           AssistantCode.shapeUnknownKind,
           AssistantSeverity.warning,
           e,
-          'Shape ki qisam pehchani nahi gayi (${kind ?? 'khali'}) — '
-          'rectangle ban kar print ho gi.',
+          'Shape type not recognised (${kind ?? 'empty'}) — '
+          'it will print as a rectangle.',
         );
       }
     }
@@ -846,7 +847,7 @@ List<AssistantIssue> auditPage(
         AssistantCode.emptyHeadline,
         AssistantSeverity.warning,
         e,
-        'Khali ${e.type} box print mein khali jagah chhore ga.',
+        'Empty ${e.type} box will leave blank space in print.',
       );
       continue;
     }
@@ -858,8 +859,8 @@ List<AssistantIssue> auditPage(
         AssistantCode.linkedOverflow,
         AssistantSeverity.error,
         e,
-        'Linked columns ke baad bhi text bacha hai (baqia) — '
-        'ek aur column/page chahiye. Text kata nahi gaya.',
+        'Text still remains after the linked columns (continuation) — '
+        'another column/page is needed. No text was cut.',
       );
     }
     if (text.trim().isEmpty) continue;
@@ -887,19 +888,19 @@ List<AssistantIssue> auditPage(
               : AssistantCode.textOverflow,
           AssistantSeverity.error,
           e,
-          'Text box se bahar ja raha hai '
-          '(${est.linesNeeded} line chahiye, ${est.linesFit} aati hain'
-          '${est.overflowChars > 0 ? ', ~${est.overflowChars} haroof bahar' : ''}).',
+          'Text is overflowing the box '
+          '(${est.linesNeeded} lines needed, ${est.linesFit} fit'
+          '${est.overflowChars > 0 ? ', ~${est.overflowChars} characters outside' : ''}).',
           suggestion:
-              'Box bara karen, columns barhayen ya font size kam karen — '
-              'text khud na kaaten.',
+              'Enlarge the box, add columns or reduce the font size — '
+              'do not cut the text yourself.',
         );
       } else if (est.hasLongWord) {
         add(
           AssistantCode.longWordOverflow,
           AssistantSeverity.warning,
           e,
-          'Ek lafz box ki chauraai se bara hai — line toot sakti hai.',
+          'One word is wider than the box — the line may break.',
         );
       }
     }
@@ -910,8 +911,8 @@ List<AssistantIssue> auditPage(
         AssistantCode.bodyFontTooSmall,
         AssistantSeverity.warning,
         e,
-        'Body font ${e.fontSize.round()}pt hai — akhbaar ke liye '
-        'kam az kam 11–12pt rakhen.',
+        'Body font is ${e.fontSize.round()}pt — for a newspaper '
+        'keep at least 11–12pt.',
       );
     }
     if (e.type == 'headline') {
@@ -920,8 +921,8 @@ List<AssistantIssue> auditPage(
           AssistantCode.headlineTooLong,
           AssistantSeverity.warning,
           e,
-          'Headline ${visibleLength(text)} haroof lambi hai — '
-          'parhne mein mushkil ho gi.',
+          'Headline is ${visibleLength(text)} characters long — '
+          'it will be hard to read.',
         );
       }
       if (e.fontSize < 22 || e.fontSize < medianBody * 1.4) {
@@ -929,10 +930,10 @@ List<AssistantIssue> auditPage(
           AssistantCode.headlineTooSmall,
           AssistantSeverity.warning,
           e,
-          'Headline ${e.fontSize.round()}pt hai, body se wazeh bari '
-          'nahi lagti.',
+          'Headline is ${e.fontSize.round()}pt and does not look clearly larger than the body'
+          '.',
           suggestion:
-              'Is width ke liye ~${suggestHeadlineFontSize(text, boxWidth: e.width).fontSize.round()}pt munasib hai.',
+              'About ~${suggestHeadlineFontSize(text, boxWidth: e.width).fontSize.round()}pt suits this width.',
         );
       }
       // Gulzar ships regular-only; do not nag for its weight.
@@ -941,7 +942,7 @@ List<AssistantIssue> auditPage(
           AssistantCode.headlineNotBold,
           AssistantSeverity.info,
           e,
-          'Headline bold nahi hai (weight ${e.fontWeight}).',
+          'Headline is not bold (weight ${e.fontWeight}).',
         );
       }
     }
@@ -955,17 +956,17 @@ List<AssistantIssue> auditPage(
         AssistantCode.lineHeightTooTight,
         AssistantSeverity.warning,
         e,
-        'Line spacing ${e.lineHeight.toStringAsFixed(2)} hai — '
-        '${e.fontFamily} ki lines kat sakti hain (kam az kam '
-        '$minLineHeight rakhen).',
+        'Line spacing is ${e.lineHeight.toStringAsFixed(2)} — '
+        '${e.fontFamily} lines may be clipped (keep at least '
+        '$minLineHeight).',
       );
     } else if (e.lineHeight > 2.6) {
       add(
         AssistantCode.lineHeightTooLoose,
         AssistantSeverity.info,
         e,
-        'Line spacing ${e.lineHeight.toStringAsFixed(2)} bohat zyada '
-        'hai — jagah zaya ho rahi hai.',
+        'Line spacing ${e.lineHeight.toStringAsFixed(2)} is very high '
+        '— space is being wasted.',
       );
     }
     if (letterSpacing > 0.2 && hasUrduScript(text)) {
@@ -973,8 +974,8 @@ List<AssistantIssue> auditPage(
         AssistantCode.letterSpacingBreaksUrdu,
         AssistantSeverity.warning,
         e,
-        'Letter spacing Urdu haroof ka jor tor deti hai — '
-        'Urdu text par 0 rakhen.',
+        'Letter spacing breaks Urdu letter joins — '
+        'keep it at 0 for Urdu text.',
       );
     }
     if (hasUrduScript(text) && e.textDirection == 'ltr') {
@@ -982,7 +983,7 @@ List<AssistantIssue> auditPage(
         AssistantCode.rtlDirectionMismatch,
         AssistantSeverity.warning,
         e,
-        'Urdu text LTR direction mein hai — tartib ult sakti hai.',
+        'Urdu text is in LTR direction — the order may reverse.',
       );
     }
     if (e.alignment == 'justify' &&
@@ -992,8 +993,8 @@ List<AssistantIssue> auditPage(
         AssistantCode.justifyNarrowColumn,
         AssistantSeverity.info,
         e,
-        'Tang column mein justify se lafzon ke darmiyan bare khala '
-        'ayen ge — right align behtar hai.',
+        'Justifying a narrow column creates large gaps between words '
+        '— right align is better.',
       );
     }
     // Contrast (skip gradient fills — no single background colour).
@@ -1009,9 +1010,9 @@ List<AssistantIssue> auditPage(
           AssistantCode.lowContrast,
           AssistantSeverity.warning,
           e,
-          'Text aur background ka contrast kam hai '
-          '(${ratio.toStringAsFixed(1)}:1, kam az kam $needed:1).',
-          suggestion: 'Text gehra ya background halka karen.',
+          'Text and background contrast is low '
+          '(${ratio.toStringAsFixed(1)}:1, at least $needed:1).',
+          suggestion: 'Darken the text or lighten the background.',
         );
       }
     }
@@ -1046,9 +1047,9 @@ List<AssistantIssue> auditPage(
           AssistantCode.elementOverlap,
           AssistantSeverity.warning,
           b,
-          'Ye box doosre text box ke upar charha hai '
+          'This box overlaps another text box '
           '(${(overlap / smaller * 100).round()}% overlap) — '
-          'print mein text katay ga.',
+          'text will be clipped in print.',
         );
       }
     }
@@ -1065,8 +1066,8 @@ List<AssistantIssue> auditPage(
           AssistantCode.photoOverlapsHeadline,
           AssistantSeverity.error,
           photo,
-          'Photo ${h.type} ke upar hai — headline/peshani chhup jaye gi.',
-          suggestion: 'Photo khali jagah par le jayen.',
+          'Photo is over the ${h.type} — the headline/masthead will be hidden.',
+          suggestion: 'Move the photo to empty space.',
         );
       }
     }
@@ -1083,9 +1084,9 @@ List<AssistantIssue> auditPage(
           AssistantCode.shapeObscuresText,
           AssistantSeverity.warning,
           shape,
-          'Shape text ke upar hai aur '
-          '${(overlap / area * 100).round()}% text chhupa rahi hai.',
-          suggestion: 'Shape ko peeche bhejen (send to back).',
+          'Shape is over the text and '
+          'hides ${(overlap / area * 100).round()}% of it.',
+          suggestion: 'Send the shape to the back.',
         );
       }
     }

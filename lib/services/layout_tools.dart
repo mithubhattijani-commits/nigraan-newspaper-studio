@@ -311,7 +311,7 @@ double wrapOffsetOf(PageElement e) =>
 /// the element text so the normal text editor can change them.
 const tableTemplates = <String, String>{
   'Namaz timings': 'نماز | وقت\nفجر | ۵:۳۰\nظہر | ۱۲:۳۰\nعصر | ۴:۴۵\nمغرب | ۶:۱۵\nعشاء | ۸:۰۰',
-  'Rates / qeematein': 'چیز | قیمت\nآٹا (۲۰ کلو) | ۲۸۰۰\nچینی (کلو) | ۱۵۰\nگھی (کلو) | ۵۵۰\nدودھ (لیٹر) | ۲۲۰',
+  'Rates / Prices': 'چیز | قیمت\nآٹا (۲۰ کلو) | ۲۸۰۰\nچینی (کلو) | ۱۵۰\nگھی (کلو) | ۵۵۰\nدودھ (لیٹر) | ۲۲۰',
   'Khali table (3x4)': 'سرخی ۱ | سرخی ۲ | سرخی ۳\n |  | \n |  | \n |  | ',
 };
 

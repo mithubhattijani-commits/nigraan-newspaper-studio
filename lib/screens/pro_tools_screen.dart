@@ -40,7 +40,9 @@ Uint8List _encodeSmart(img.Image image) => image.numChannels == 4
 img.Image _mustDecode(Uint8List bytes) {
   final decoded = decodePhotoDeskImage(bytes);
   if (decoded == null) {
-    throw ArgumentError('Yeh file photo nahi lagti (decode fail).');
+    throw ArgumentError(
+      'This file does not look like a photo (decode failed).',
+    );
   }
   return decoded;
 }
@@ -218,7 +220,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  void _error(String what, Object e) => _snack('$what nahi ho saka: $e');
+  void _error(String what, Object e) => _snack('$what failed: $e');
 
   // -------------------------------------------------------------------------
   // Photo Desk
@@ -299,7 +301,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       final (bytes, w, h) = await compute(_simpleOp, (current, op));
       if (!mounted) return;
       _commitPhoto(bytes, w, h);
-      _snack('$label ho gaya.');
+      _snack('$label done.');
     } catch (e) {
       _error(label, e);
     } finally {
@@ -325,8 +327,8 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       if (!mounted) return;
       _commitPhoto(bytes, w, h);
       _snack(
-        'Newspaper preset lag gaya. $dpiMessage '
-        'Siyahi (ink) takreeban ${inkTotal.toStringAsFixed(0)}%.',
+        'Newspaper preset applied. $dpiMessage '
+        'Ink coverage about ${inkTotal.toStringAsFixed(0)}%.',
       );
     } catch (e) {
       _error('Newspaper preset', e);
@@ -348,7 +350,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   /// returns the file path.
   Future<String> _savePhotoToAppDocs() async {
     final bytes = _previewBytes;
-    if (bytes == null) throw StateError('Pehle photo chunen.');
+    if (bytes == null) throw StateError('Choose a photo first.');
     final docs = await getApplicationDocumentsDirectory();
     final dir = Directory('${docs.path}/photos');
     await dir.create(recursive: true);
@@ -366,7 +368,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
     setState(() => _photoBusy = true);
     try {
       final path = await _savePhotoToAppDocs();
-      _snack('Photo save ho gayi: $path');
+      _snack('Photo saved: $path');
     } catch (e) {
       _error('Photo save', e);
     } finally {
@@ -397,9 +399,9 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       )..zIndex = page.elements.length;
       page.elements.add(element);
       project.touch();
-      _snack('Photo "${page.name}" par add ho gayi.');
+      _snack('Photo added to "${page.name}".');
     } catch (e) {
-      _error('Photo page par add', e);
+      _error('Add photo to page', e);
     } finally {
       if (mounted) setState(() => _photoBusy = false);
     }
@@ -450,7 +452,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
     setState(() => _downloadProgress[pack.id] = null);
     try {
       await _ensurePack(pack);
-      _snack('${pack.name} download ho gaya.');
+      _snack('${pack.name} downloaded.');
     } catch (e) {
       if (mounted) setState(() => _downloadProgress.remove(pack.id));
       _error('${pack.name} download', e);
@@ -462,7 +464,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       await _packs.delete(pack);
       if (!mounted) return;
       setState(() => _installed[pack.id] = false);
-      _snack('${pack.name} delete ho gaya.');
+      _snack('${pack.name} deleted.');
     } catch (e) {
       _error('${pack.name} delete', e);
     }
@@ -471,7 +473,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   Future<void> _aiPhotoOp(String kind) async {
     final current = _previewBytes;
     if (current == null) {
-      _snack('Pehle Photo Desk se photo chunen, phir AI tool chalayen.');
+      _snack('Choose a photo in Photo Desk first, then run the AI tool.');
       return;
     }
     if (_aiBusy) return;
@@ -499,7 +501,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       final (bytes, w, h) = await compute(_bytesInfo, result);
       if (!mounted) return;
       _commitPhoto(bytes, w, h);
-      _snack('$label ho gaya ($w x $h px).');
+      _snack('$label done ($w x $h px).');
     } catch (e) {
       _error('AI tool', e);
     } finally {
@@ -510,7 +512,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   Future<void> _ocrPhoto() async {
     final current = _previewBytes;
     if (current == null) {
-      _snack('Pehle Photo Desk se photo chunen, phir OCR chalayen.');
+      _snack('Choose a photo in Photo Desk first, then run OCR.');
       return;
     }
     if (_aiBusy) return;
@@ -528,7 +530,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       if (!mounted) return;
       final text = ocr.fullText;
       if (text.trim().isEmpty) {
-        _snack('Photo mein koi text nahi mila.');
+        _snack('No text found in the photo.');
         return;
       }
       setState(() {
@@ -539,7 +541,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
         _headlines = null;
         _tool = _Tool.urduTools;
       });
-      _snack('OCR text Urdu Tools mein aa gaya hai.');
+      _snack('OCR text added to Urdu Tools.');
     } catch (e) {
       _error('Urdu OCR', e);
     } finally {
@@ -554,7 +556,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   void _runSpellCheck() {
     final text = _urduText.text;
     if (text.trim().isEmpty) {
-      _snack('Pehle text likhen.');
+      _snack('Write some text first.');
       return;
     }
     try {
@@ -564,8 +566,8 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       });
       _snack(
         _spellIssues.isEmpty
-            ? 'Spell check: koi galti nahi mili.'
-            : 'Spell check: ${_spellIssues.length} galtiyan mili hain.',
+            ? 'Spell check: no mistakes found.'
+            : 'Spell check: ${_spellIssues.length} mistake(s) found.',
       );
     } catch (e) {
       _error('Spell check', e);
@@ -576,7 +578,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
     final text = _urduText.text;
     if (issue.end > text.length ||
         text.substring(issue.start, issue.end) != issue.word) {
-      _snack('Text badal gaya hai, spell check dobara chalayen.');
+      _snack('Text has changed; run spell check again.');
       return;
     }
     _urduText.text = text.replaceRange(issue.start, issue.end, suggestion.word);
@@ -586,13 +588,13 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   void _runSummary() {
     final text = _urduText.text;
     if (text.trim().isEmpty) {
-      _snack('Pehle text likhen.');
+      _snack('Write some text first.');
       return;
     }
     try {
       final result = _text.summary(text, maxSentences: 3);
       setState(() => _summary = result.text);
-      if (result.text.isEmpty) _snack('Summary nahi ban saki.');
+      if (result.text.isEmpty) _snack('Could not create summary.');
     } catch (e) {
       _error('Summary', e);
     }
@@ -601,14 +603,14 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   void _runHeadlines() {
     final text = _urduText.text;
     if (text.trim().isEmpty) {
-      _snack('Pehle text likhen.');
+      _snack('Write some text first.');
       return;
     }
     try {
       final result = _text.headlines(text);
       setState(() => _headlines = result);
       if (result.headlines.isEmpty) {
-        _snack('Headline suggestions nahi mileen.');
+        _snack('No headline suggestions found.');
       }
     } catch (e) {
       _error('Headline suggestions', e);
@@ -618,7 +620,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   void _runReplace() {
     final query = _findText.text;
     if (query.isEmpty) {
-      _snack('Find wala lafz likhen.');
+      _snack('Enter the word to find.');
       return;
     }
     try {
@@ -628,7 +630,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
         _spellChecked = false;
         _spellIssues = const [];
       });
-      _snack('${result.count} jagah replace ho gaya.');
+      _snack('Replaced in ${result.count} place(s).');
     } catch (e) {
       _error('Find/Replace', e);
     }
@@ -648,9 +650,9 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       element.zIndex = page.elements.length;
       page.elements.add(element);
       project.touch();
-      _snack('"${page.name}" par add ho gaya.');
+      _snack('Added to "${page.name}".');
     } catch (e) {
-      _error('Text page par add', e);
+      _error('Add text to page', e);
     }
   }
 
@@ -661,7 +663,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
   Future<void> _translate() async {
     final input = _translateInput.text.trim();
     if (input.isEmpty) {
-      _snack('Pehle text likhen.');
+      _snack('Write some text first.');
       return;
     }
     if (_translateBusy) return;
@@ -682,7 +684,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       // phir translation bilkul offline hoti hai.
       for (final lang in [source, target]) {
         if (!await manager.isModelDownloaded(lang.bcpCode)) {
-          _snack('${lang.name} model download ho raha hai...');
+          _snack('Downloading ${lang.name} model...');
           await manager.downloadModel(lang.bcpCode, isWifiRequired: false);
         }
       }
@@ -729,8 +731,8 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       final total = results.values.fold(0, (sum, l) => sum + l.length);
       _snack(
         total == 0
-            ? 'Preflight: sab theek hai, koi masla nahi.'
-            : 'Preflight: $total maslay mile hain.',
+            ? 'Preflight: all good, no issues.'
+            : 'Preflight: $total issue(s) found.',
       );
     } catch (e) {
       _error('Preflight check', e);
@@ -791,7 +793,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
               color: theme.colorScheme.outline,
             ),
             const SizedBox(height: 6),
-            const Text('Gallery ya camera se photo chunen'),
+            const Text('Choose a photo from gallery or camera'),
           ],
         ),
       );
@@ -804,7 +806,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
           fit: BoxFit.contain,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) =>
-              const Center(child: Text('Photo preview nahi ho saki')),
+              const Center(child: Text('Could not preview photo')),
         ),
         if (_photoBusy || _aiBusy)
           const ColoredBox(
@@ -921,7 +923,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
         ),
         chip('Urdu OCR', Icons.text_fields, _aiBusy ? null : _ocrPhoto),
         chip(
-          'Photo Chunen',
+          'Choose Photo',
           Icons.photo_library_outlined,
           _photoBusy ? null : () => _pickPhoto(ImageSource.gallery),
         ),
@@ -946,15 +948,11 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
           }),
           selected: true,
         ),
-        chip(
-          'Translate Karen',
-          Icons.translate,
-          _translateBusy ? null : _translate,
-        ),
+        chip('Translate', Icons.translate, _translateBusy ? null : _translate),
       ],
       _Tool.preflight => [
         chip(
-          'Preflight Chalayen',
+          'Run Preflight',
           Icons.fact_check_outlined,
           _preflightBusy ? null : _runPreflight,
           selected: true,
@@ -1101,10 +1099,10 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Print size aur DPI', style: theme.textTheme.titleSmall),
+                Text('Print size and DPI', style: theme.textTheme.titleSmall),
                 Row(
                   children: [
-                    const SizedBox(width: 92, child: Text('Chaurai (mm)')),
+                    const SizedBox(width: 92, child: Text('Width (mm)')),
                     Expanded(
                       child: Slider(
                         value: _printWidthMm,
@@ -1126,7 +1124,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
                   ],
                 ),
                 if (dpi == null)
-                  const Text('Photo chunne ke baad DPI yahan nazar aayega.')
+                  const Text('DPI will appear here after you choose a photo.')
                 else
                   Row(
                     children: [
@@ -1156,7 +1154,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
                   0,
                   widget.project.pages.length - 1,
                 ),
-                decoration: const InputDecoration(labelText: 'Page chunen'),
+                decoration: const InputDecoration(labelText: 'Choose page'),
                 items: [
                   for (var i = 0; i < widget.project.pages.length; i++)
                     DropdownMenuItem(
@@ -1176,7 +1174,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
               child: OutlinedButton.icon(
                 onPressed: _hasPhoto && !_photoBusy ? _savePhoto : null,
                 icon: const Icon(Icons.save_outlined),
-                label: const Text('Save Karen'),
+                label: const Text('Save'),
               ),
             ),
             const SizedBox(width: 12),
@@ -1184,7 +1182,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
               child: FilledButton.icon(
                 onPressed: _hasPhoto && !_photoBusy ? _addPhotoToPage : null,
                 icon: const Icon(Icons.add_photo_alternate_outlined),
-                label: const Text('Page Par Lagayen'),
+                label: const Text('Add to Page'),
               ),
             ),
           ],
@@ -1203,9 +1201,9 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
       padding: const EdgeInsets.all(16),
       children: [
         Text(
-          'AI models aik dafa download hotay hain, phir offline chaltay '
-          'hain. BG Remove, Upscale aur OCR upar wali photo par chaltay '
-          'hain.',
+          'AI models download once, then run offline. BG Remove, '
+          'Upscale and OCR run on the photo above'
+          '.',
           style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: 12),
@@ -1243,7 +1241,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
               const SizedBox(height: 4),
               Text(
                 fraction == null
-                    ? 'Download ho raha hai...'
+                    ? 'Downloading...'
                     : 'Download ${(fraction * 100).round()}%',
               ),
             ] else
@@ -1259,7 +1257,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
                         : theme.colorScheme.outline,
                   ),
                   const SizedBox(width: 6),
-                  Text(installed ? 'Installed hai' : 'Download nahi hua'),
+                  Text(installed ? 'Installed' : 'Not downloaded'),
                   const Spacer(),
                   if (installed)
                     TextButton.icon(
@@ -1296,16 +1294,16 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
           maxLines: 6,
           textDirection: TextDirection.rtl,
           decoration: const InputDecoration(
-            labelText: 'Urdu text yahan likhen ya paste karen',
+            labelText: 'Write or paste Urdu text here',
             alignLabelWithHint: true,
           ),
           onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 8),
         Text(
-          'Alfaz: ${counts.words}  |  Haroof: ${counts.characters}  |  '
-          'Jumlay: ${counts.sentences}  |  Paragraph: ${counts.paragraphs}  |  '
-          'Parhne ka waqt: ${counts.readingTimeMinutes.toStringAsFixed(1)} min',
+          'Words: ${counts.words}  |  Characters: ${counts.characters}  |  '
+          'Sentences: ${counts.sentences}  |  Paragraphs: ${counts.paragraphs}  |  '
+          'Reading time: ${counts.readingTimeMinutes.toStringAsFixed(1)} min',
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
@@ -1336,8 +1334,8 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
           const SizedBox(height: 16),
           Text(
             _spellIssues.isEmpty
-                ? 'Spell check: koi galti nahi mili.'
-                : 'Spell check ki galtiyan (${_spellIssues.length}):',
+                ? 'Spell check: no mistakes found.'
+                : 'Spell check mistakes (${_spellIssues.length}):',
             style: theme.textTheme.titleSmall,
           ),
           for (final issue in _spellIssues)
@@ -1358,7 +1356,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
                       ),
                     ),
                     if (issue.suggestions.isEmpty)
-                      const Text('Koi suggestion nahi mili.')
+                      const Text('No suggestions found.')
                     else
                       Wrap(
                         spacing: 8,
@@ -1385,7 +1383,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
           OutlinedButton.icon(
             onPressed: () => _addTextToPage(_summary!, headline: false),
             icon: const Icon(Icons.note_add_outlined),
-            label: const Text('Summary Page Par Lagayen'),
+            label: const Text('Add Summary to Page'),
           ),
         ],
         if (_headlines != null &&
@@ -1393,7 +1391,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
                 _headlines!.subheadlines.isNotEmpty)) ...[
           const SizedBox(height: 16),
           Text(
-            'Headline suggestions (tap kar ke page par lagayen)',
+            'Headline suggestions (tap to add to page)',
             style: theme.textTheme.titleSmall,
           ),
           for (final headline in _headlines!.headlines)
@@ -1427,8 +1425,8 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
         ),
         const SizedBox(height: 4),
         const Text(
-          'Pehli dafa language model download hoga (internet chahiye), '
-          'us ke baad translation offline hogi.',
+          'The language model downloads the first time (internet needed); '
+          'after that, translation works offline.',
         ),
         const SizedBox(height: 12),
         TextField(
@@ -1436,7 +1434,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
           maxLines: 5,
           textDirection: _urduToEnglish ? TextDirection.rtl : TextDirection.ltr,
           decoration: const InputDecoration(
-            labelText: 'Text likhen',
+            labelText: 'Write text',
             alignLabelWithHint: true,
           ),
         ),
@@ -1450,11 +1448,11 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.translate),
-          label: const Text('Translate Karen'),
+          label: const Text('Translate'),
         ),
         if (_translated != null) ...[
           const SizedBox(height: 16),
-          Text('Tarjuma', style: theme.textTheme.titleSmall),
+          Text('Translation', style: theme.textTheme.titleSmall),
           const SizedBox(height: 6),
           Card(
             child: Padding(
@@ -1474,7 +1472,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
               OutlinedButton.icon(
                 onPressed: () async {
                   await Clipboard.setData(ClipboardData(text: _translated!));
-                  _snack('Tarjuma copy ho gaya.');
+                  _snack('Translation copied.');
                 },
                 icon: const Icon(Icons.copy_outlined),
                 label: const Text('Copy'),
@@ -1483,7 +1481,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
               OutlinedButton.icon(
                 onPressed: () => _addTextToPage(_translated!, headline: false),
                 icon: const Icon(Icons.note_add_outlined),
-                label: const Text('Page Par Lagayen'),
+                label: const Text('Add to Page'),
               ),
             ],
           ),
@@ -1501,9 +1499,7 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
     final results = _preflight;
     if (results == null) {
       return const Center(
-        child: Text(
-          'Preflight check chalane ke liye upar wala button dabayen.',
-        ),
+        child: Text('Tap the button above to run the preflight check.'),
       );
     }
     final total = results.values.fold(0, (sum, l) => sum + l.length);
@@ -1520,8 +1516,8 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
             Expanded(
               child: Text(
                 total == 0
-                    ? 'Sab theek hai — print/export ke liye tayyar hai.'
-                    : '$total maslay mile hain, neeche tafseel hai.',
+                    ? 'All good — ready for print/export.'
+                    : '$total issue(s) found; details below.',
                 style: theme.textTheme.titleSmall,
               ),
             ),
@@ -1537,13 +1533,13 @@ class _ProToolsScreenState extends State<ProToolsScreen> {
           const SizedBox(height: 16),
           Text(
             '${widget.project.pages[i].name} — '
-            '${results[i]?.length ?? 0} maslay',
+            '${results[i]?.length ?? 0} issue(s)',
             style: theme.textTheme.titleSmall,
           ),
           if ((results[i] ?? const []).isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 4),
-              child: Text('Is page par koi masla nahi.'),
+              child: Text('No issues on this page.'),
             ),
           for (final issue in results[i] ?? const <PreflightIssue>[])
             ListTile(

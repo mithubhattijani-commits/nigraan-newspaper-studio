@@ -739,7 +739,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               }
               Navigator.pop(context, PageSizes.custom(widthMm: w, heightMm: h));
             },
-            child: const Text('Lagayein'),
+            child: const Text('Apply'),
           ),
         ],
       ),
@@ -853,7 +853,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         element = PageElement(
           id: _newId('text'),
           type: 'text',
-          text: 'Naya text yahan likhen…',
+          text: 'Write new text here…',
           x: _margin + cascade,
           y: 320 + cascade,
           width: contentW * 0.5,
@@ -897,12 +897,12 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           children: [
             ListTile(
               leading: const Icon(Icons.photo_library_outlined),
-              title: const Text('Gallery se photo'),
+              title: const Text('Photo from gallery'),
               onTap: () => Navigator.pop(context, ImageSource.gallery),
             ),
             ListTile(
               leading: const Icon(Icons.photo_camera_outlined),
-              title: const Text('Camera se photo'),
+              title: const Text('Photo from camera'),
               onTap: () => Navigator.pop(context, ImageSource.camera),
             ),
           ],
@@ -947,7 +947,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         _project.touch();
       });
     } catch (e) {
-      _snack('Photo pick nahi ho saki: $e');
+      _snack('Could not pick photo: $e');
     }
   }
 
@@ -1077,7 +1077,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       dt.groupElements(multi);
       _project.touch();
     });
-    _snack('${multi.length} cheezen group ho gayin');
+    _snack('${multi.length} items grouped');
   }
 
   void _ungroupSelected() {
@@ -1095,7 +1095,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       dt.ungroupElements(targets);
       _project.touch();
     });
-    _snack('Group khul gaya');
+    _snack('Ungrouped');
   }
 
   void _layerOp(dt.LayerOp op) {
@@ -1130,7 +1130,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         _selectedId = null;
         _project.touch();
       });
-      _snack('${multi.length} cheezen chhup gayin — Show all se wapas');
+      _snack('${multi.length} items hidden — use Show all to bring them back');
       return;
     }
     final e = _selected;
@@ -1152,7 +1152,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       }
       _project.touch();
     });
-    _snack('${hidden.length} chhupi cheezen wapas aa gayin');
+    _snack('${hidden.length} hidden items restored');
   }
 
   void _applyGradientPreset(dt.GradientDef? preset) {
@@ -1169,7 +1169,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     final e = _selected;
     if (e == null) return;
     setState(() => _copiedStyle = dt.extractStyle(e));
-    _snack('Style copy ho gaya — doosri cheez select kar ke Paste style');
+    _snack('Style copied — select another item and use Paste style');
   }
 
   void _pasteStyle() {
@@ -1189,7 +1189,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     if (e == null || _isLocked(e)) return;
     final v = dt.parseDimension(input);
     if (v == null) {
-      _snack('Number samajh nahi aya — masalan 120 ya 25mm likhen');
+      _snack('Could not understand the number — write e.g. 120 or 25mm');
       return;
     }
     late dt.PlacementResult result;
@@ -1242,7 +1242,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _multiIds.clear();
       _project.touch();
     });
-    _snack('Master page lag gaya (peshani, date, page number)');
+    _snack('Master page applied (masthead, date, page number)');
   }
 
   /// Print se pehle check: overflow, low-res photo, margin se bahar…
@@ -1276,11 +1276,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         content: SizedBox(
           width: double.maxFinite,
           child: issues.isEmpty
-              ? const Text('Koi masla nahi — page print ke liye tayyar hai.')
+              ? const Text('No issues — the page is ready to print.')
               : ListView(
                   shrinkWrap: true,
                   children: [
-                    Text('${issues.length} masle mile:'),
+                    Text('${issues.length} issue(s) found:'),
                     for (final issue in issues)
                       ListTile(
                         dense: true,
@@ -1318,7 +1318,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Band karein'),
+            child: const Text('Close'),
           ),
         ],
       ),
@@ -1337,7 +1337,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       await WidgetsBinding.instance.endOfFrame;
       final boundaryContext = _canvasKey.currentContext;
       if (boundaryContext == null || !boundaryContext.mounted) {
-        throw StateError('Canvas nahi mila');
+        throw StateError('Canvas not found');
       }
       final boundary =
           boundaryContext.findRenderObject()! as RenderRepaintBoundary;
@@ -1352,7 +1352,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       final width = image.width;
       final height = image.height;
       image.dispose();
-      if (byteData == null) throw StateError('Tasveer nahi bani');
+      if (byteData == null) throw StateError('Could not create image');
       final bytes = wf.ImageExportHelper.encodeRgba(
         width,
         height,
@@ -1373,9 +1373,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       );
       final file = File('${dir.path}/$name');
       await file.writeAsBytes(bytes);
-      _snack('${format.extension.toUpperCase()} save ho gaya: ${file.path}');
+      _snack('${format.extension.toUpperCase()} saved: ${file.path}');
     } catch (err) {
-      _snack('Image export nahi hua: $err');
+      _snack('Image export failed: $err');
     } finally {
       if (mounted) {
         setState(() {
@@ -1403,7 +1403,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           'banner' => 'Banner text',
           'image' => 'Photo caption',
           'headline' => 'Headline',
-          'table' => 'Table (har line: khana | khana)',
+          'table' => 'Table (each line: cell | cell)',
           _ => 'Text',
         }),
         content: TextField(
@@ -1412,7 +1412,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           maxLines: (e.type == 'text' || e.type == 'table') ? 8 : 2,
           decoration: const InputDecoration(
             border: OutlineInputBorder(),
-            hintText: 'Text likhen',
+            hintText: 'Write text',
           ),
         ),
         actions: [
@@ -1461,7 +1461,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Style preset lagayein',
+                'Apply style preset',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const SizedBox(height: 12),
@@ -1528,7 +1528,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         }
       }
       if (best == null) {
-        _snack('Pehle page par photo aur khabar (text) dono rakhen');
+        _snack('Place both a photo and news text on the page first');
         return;
       }
       final photo = e.type == 'image' ? e : best;
@@ -1545,7 +1545,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _project.touch();
     });
     if (wrapPartner(_page, e) != null) {
-      _snack('Wrap ON: photo move karen, text khud gird flow hoga');
+      _snack('Wrap ON: move the photo and text will flow around it');
     }
   }
 
@@ -1593,17 +1593,17 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     final r = result;
     if (r == null) return;
     if (r.hasOverflow) {
-      _snack('${r.columns} columns ban gaye, kuch text phir bhi reh gaya');
+      _snack('${r.columns} columns created; some text still remains');
     } else if (r.continuationPages.isNotEmpty) {
       _snack(
-        '${r.columns} columns ban gaye, baqia page '
-        '${r.continuationPages.first + 1} par gaya',
+        '${r.columns} columns created; continuation moved to page '
+        '${r.continuationPages.first + 1}',
       );
     } else {
       _snack(
-        'Khabar ${r.columns} '
+        'News split into ${r.columns} '
         '${mode == ColumnFlowMode.balanced ? 'balanced ' : ''}'
-        'columns mein baant di',
+        'columns',
       );
     }
   }
@@ -1631,13 +1631,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Column format — aik click',
+                  'Column format — one click',
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 const SizedBox(height: 4),
                 const Text(
-                  'Columns chunein, khabar khud baant jayegi; '
-                  'zyada ho to baqia next page par jayegi.',
+                  'Choose columns and the news splits automatically; '
+                  'any overflow goes to the next page as continuation.',
                 ),
                 const SizedBox(height: 12),
                 Wrap(
@@ -1718,7 +1718,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       e.extra['autoFit'] = true;
       _project.touch();
     });
-    _snack('Headline box mein fit kar di');
+    _snack('Headline fitted to the box');
   }
 
   /// One-tap heading styles (CorelDRAW-style): Outline, Contour,
@@ -1748,7 +1748,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 runSpacing: 8,
                 children: [
                   for (final (value, label) in const [
-                    ('normal', 'Normal kala'),
+                    ('normal', 'Normal black'),
                     ('outline', 'Outline'),
                     ('contour', 'Contour'),
                     ('shadow', 'Shadow'),
@@ -1839,7 +1839,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _project.touch();
     });
     _autoFitHeadline(pushUndo: false);
-    _snack('Heading style lag gaya + auto-fit');
+    _snack('Heading style applied + auto-fit');
   }
 
   void _cycleShape() {
@@ -1851,9 +1851,9 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _project.touch();
     });
     _snack(switch (shapeOf(e)) {
-      'rounded' => 'Photo shape: gol konay (rounded)',
-      'oval' => 'Photo shape: gol (oval)',
-      _ => 'Photo shape: chaukor',
+      'rounded' => 'Photo shape: rounded corners',
+      'oval' => 'Photo shape: oval',
+      _ => 'Photo shape: rectangle',
     });
   }
 
@@ -1905,7 +1905,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Table lagayein (one-tap)',
+                'Add table (one-tap)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const SizedBox(height: 12),
@@ -1956,7 +1956,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   void _applyPagePreset(PageSizePreset preset, int columns) {
     _applyPageUnits(preset.width, preset.height);
     _setColumns(columns);
-    _snack('${preset.label} • $columns columns set ho gaya');
+    _snack('${preset.label} • $columns columns set');
   }
 
   /// Khabar Paste auto-design: clipboard/pasted story ->
@@ -2005,7 +2005,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             ],
           );
           return AlertDialog(
-            title: const Text('Khabar Paste — auto design'),
+            title: const Text('News Paste — auto design'),
             content: SizedBox(
               width: 520,
               child: SingleChildScrollView(
@@ -2020,14 +2020,14 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                       decoration: const InputDecoration(
                         border: OutlineInputBorder(),
                         hintText:
-                            'Pehli line headline, doosri sub-headline, '
-                            'phir summary paragraph, baqi khabar…\n'
-                            'Ya label likhen: سرخی: / ذیلی سرخی: / خلاصہ:',
+                            'First line headline, second sub-headline, '
+                            'then summary paragraph, rest of the news…\n'
+                            'Or use labels: سرخی: / ذیلی سرخی: / خلاصہ:',
                       ),
                     ),
                     const SizedBox(height: 12),
                     chips<KhabarProminence>(
-                      'Darja / style',
+                      'Rank / style',
                       const [
                         (KhabarProminence.featured, 'Featured'),
                         (KhabarProminence.standard, 'Standard'),
@@ -2046,13 +2046,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                     ),
                     chips<bool>(
                       'Photo',
-                      const [(false, 'Bina photo'), (true, 'Photo box')],
+                      const [(false, 'No photo'), (true, 'Photo box')],
                       options.withImage,
                       (v) => options = options.copyWith(withImage: v),
                     ),
                     const Text(
-                      'Text bilkul waisa hi lage ga jaisa paste kiya — '
-                      'koi lafz nahi badle ga, summary duplicate nahi hogi.',
+                      'Text is placed exactly as pasted — '
+                      'no word changes, and the summary is not duplicated.',
                     ),
                   ],
                 ),
@@ -2066,7 +2066,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
               FilledButton(
                 onPressed: () =>
                     Navigator.pop(context, (controller.text, options)),
-                child: const Text('Lagayein'),
+                child: const Text('Apply'),
               ),
             ],
           );
@@ -2080,7 +2080,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     final (raw, style) = chosen;
     final parsed = parseKhabar(raw);
     if (parsed.isEmpty) {
-      _snack('Clipboard khali hai — pehle khabar copy karen');
+      _snack('Clipboard is empty — copy the news first');
       return;
     }
     final page = _page;
@@ -2192,13 +2192,13 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       if (parsed.headline.isNotEmpty) 'headline',
       if (parsed.subHeadline.isNotEmpty) 'sub-headline',
       if (parsed.summary.isNotEmpty) 'summary',
-      if (parsed.body.isNotEmpty) '${style.columnCount} column khabar',
+      if (parsed.body.isNotEmpty) '${style.columnCount}-column news',
       if (style.withImage) 'photo box',
     ].join(' + ');
     _snack(
-      'Khabar lag gayi (${style.prominence.label}): $parts'
-      '${baqiaPage > _pageIndex ? ' — baqia صفحہ ${baqiaPage + 1} par' : ''}'
-      '${parsed.warnings.contains('missingHeadline') ? ' — headline nahi mili, khud add karen' : ''}',
+      'News applied (${style.prominence.label}): $parts'
+      '${baqiaPage > _pageIndex ? ' — continuation on page ${baqiaPage + 1}' : ''}'
+      '${parsed.warnings.contains('missingHeadline') ? ' — no headline found, add one yourself' : ''}',
     );
   }
 
@@ -2279,7 +2279,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       e.extra['autoFit'] = true;
       _project.touch();
     });
-    _snack('${spec.label} lag gaya — double-tap karke سرخی likhen');
+    _snack('${spec.label} applied — double-tap to write the headline');
   }
 
   /// Kicker (oopar chhoti label line) + deck (neeche sub-head line)
@@ -2341,7 +2341,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       page.elements.addAll([kicker, deck]);
       _project.touch();
     });
-    _snack('Kicker + deck lag gaya');
+    _snack('Kicker + deck applied');
   }
 
   Future<void> _hierarchySheet() async {
@@ -2355,12 +2355,12 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Khabar ka darja chunein (one-tap)',
+                'Choose news rank (one-tap)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const SizedBox(height: 4),
               const Text(
-                'Headline select ho to usi par lage ga, warna nayi banegi.',
+                'Applies to the selected headline, otherwise creates a new one.',
               ),
               const SizedBox(height: 12),
               Wrap(
@@ -2368,8 +2368,8 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                 runSpacing: 8,
                 children: [
                   for (final (value, label) in const [
-                    ('superLead', 'Super Lead — sab se bari'),
-                    ('lead', 'Lead — doosri bari'),
+                    ('superLead', 'Super Lead — largest'),
+                    ('lead', 'Lead — second largest'),
                     ('heading', 'Heading'),
                     ('subHead', 'Sub-head'),
                     ('blackBar', 'Black-bar headline'),
@@ -2408,7 +2408,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         .where((e) => e.type == 'headline' && !_isLocked(e))
         .toList();
     if (headlines.isEmpty) {
-      _snack('Pehle headline add karke darja dein (Super Lead/Lead)');
+      _snack('Add a headline first, then set its rank (Super Lead/Lead)');
       return;
     }
     int rank(PageElement e) => switch (e.extra['hierarchy']?.toString()) {
@@ -2553,7 +2553,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       _selectedId = superLead.id;
       _project.touch();
     });
-    _snack('Auto layout ho gaya — Super Lead oopar, Lead neeche, baqi columns');
+    _snack('Auto layout done — Super Lead on top, Lead below, rest in columns');
   }
 
   // ---- build -------------------------------------------------------------
@@ -2574,7 +2574,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           title: const Text('Page Designer'),
           actions: [
             IconButton(
-              tooltip: 'Template save karein',
+              tooltip: 'Save template',
               onPressed: () => showSaveTemplateDialog(context, _page),
               icon: const Icon(Icons.bookmark_add_outlined),
             ),
@@ -2650,7 +2650,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                   children: [
                     const SizedBox(width: 6),
                     IconButton(
-                      tooltip: 'Tick — ek step wapas',
+                      tooltip: 'Tick — one step back',
                       onPressed: () => setState(_toolBack),
                       style: IconButton.styleFrom(
                         backgroundColor: _jaaniGreen,
@@ -2660,7 +2660,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                       icon: const Icon(Icons.check),
                     ),
                     IconButton(
-                      tooltip: 'Cross — ek step wapas',
+                      tooltip: 'Cross — one step back',
                       onPressed: () => setState(_toolBack),
                       style: IconButton.styleFrom(
                         backgroundColor: _jaaniTint,
@@ -2822,7 +2822,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           ),
           onPressed: _pasteNews,
           icon: const Icon(Icons.content_paste_go_outlined),
-          label: const Text('Khabar Paste'),
+          label: const Text('News Paste'),
         ),
         const SizedBox(width: 8),
         _subToolChip('contentAdd', 'Text/Photo/Table', Icons.add_box_outlined),
@@ -2834,7 +2834,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         FilledButton.tonalIcon(
           onPressed: _hierarchySheet,
           icon: const Icon(Icons.format_size),
-          label: const Text('Darja/Lead'),
+          label: const Text('Rank/Lead'),
         ),
       ];
     }
@@ -3037,7 +3037,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         const SizedBox(width: 6),
         const Text('Column text'),
         IconButton(
-          tooltip: 'Column text chhota',
+          tooltip: 'Column text smaller',
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.remove_circle_outline),
           onPressed: _bodyTextElements.isEmpty
@@ -3067,7 +3067,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           ),
         ),
         IconButton(
-          tooltip: 'Column text bara',
+          tooltip: 'Column text larger',
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.add_circle_outline),
           onPressed: _bodyTextElements.isEmpty
@@ -3152,12 +3152,12 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   }) {
     if (selected == null || selected.type != 'image') {
       return [
-        _hintItem(context, 'Pehle page par photo box select karein'),
+        _hintItem(context, 'Select a photo box on the page first'),
         const SizedBox(width: 8),
         FilledButton.icon(
           onPressed: () => _pickPhoto(),
           icon: const Icon(Icons.add_photo_alternate_outlined),
-          label: const Text('Photo lagayein'),
+          label: const Text('Add photo'),
         ),
       ];
     }
@@ -3170,15 +3170,15 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         const SizedBox(width: 6),
         Text(
           hasPhoto
-              ? 'Photo ko pakar kar hilayein, pinch se zoom'
-              : 'Is box mein photo nahi hai',
+              ? 'Drag the photo to move it, pinch to zoom'
+              : 'No photo in this box',
         ),
         const SizedBox(width: 10),
         Padding(
           padding: const EdgeInsets.only(right: 8),
           child: ActionChip(
             avatar: const Icon(Icons.photo_library_outlined, size: 18),
-            label: const Text('Photo badlein'),
+            label: const Text('Change photo'),
             onPressed: locked ? null : () => _pickPhoto(replace: true),
           ),
         ),
@@ -3288,7 +3288,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         ),
         const SizedBox(width: 12),
         sliderItem(
-          'Upar / Neeche',
+          'Up / Down',
           e.imageOffsetY,
           -1,
           1,
@@ -3345,7 +3345,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       return [
         _subToolChip('shapes', 'Shapes', Icons.category_outlined),
         if (e == null)
-          _hintItem(context, 'Shape select karein ya Shapes se shape lagayein')
+          _hintItem(context, 'Select a shape or add one from Shapes')
         else ...[
           _subToolChip(
             'look',
@@ -3692,7 +3692,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       'flow' => [
         _groupLabel('Wrap'),
         ..._layoutItems(context, selected, subTool: 'wrap'),
-        _groupLabel('Columns/Baqia'),
+        _groupLabel('Columns/Continuation'),
         ..._layoutItems(context, selected, subTool: 'columns'),
       ],
       'wrap' => [
@@ -3703,7 +3703,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           active: wrapOn,
         ),
         if (wrapOn) ...[
-          const Text('Photo-text fasla'),
+          const Text('Photo-text gap'),
           SizedBox(
             width: 160,
             child: Slider(
@@ -3719,7 +3719,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       ],
       'columns' => [
         chip(
-          'Columns/Baqia',
+          'Columns/Continuation',
           Icons.view_column_outlined,
           selected != null && selected.type == 'text' && !locked
               ? _showColumnFormatSheet
@@ -3762,7 +3762,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         ),
         if (selected != null && selected.rotation != 0)
           chip(
-            'Seedha karo',
+            'Straighten',
             Icons.straighten,
             locked ? null : () => _rotateSelected(-selected.rotation),
           ),
@@ -3789,10 +3789,10 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       'layer' => [
         const Text('Layer:'),
         for (final (op, icon, tip) in const [
-          (dt.LayerOp.bringForward, Icons.keyboard_arrow_up, 'Aage'),
-          (dt.LayerOp.sendBackward, Icons.keyboard_arrow_down, 'Peeche'),
-          (dt.LayerOp.toFront, Icons.vertical_align_top, 'Sab se aage'),
-          (dt.LayerOp.toBack, Icons.vertical_align_bottom, 'Sab se peeche'),
+          (dt.LayerOp.bringForward, Icons.keyboard_arrow_up, 'Forward'),
+          (dt.LayerOp.sendBackward, Icons.keyboard_arrow_down, 'Backward'),
+          (dt.LayerOp.toFront, Icons.vertical_align_top, 'Bring to front'),
+          (dt.LayerOp.toBack, Icons.vertical_align_bottom, 'Send to back'),
         ])
           IconButton(
             tooltip: tip,
@@ -3835,7 +3835,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: Text(
-              '${multi.length} selected — page par tap kar ke chunein',
+              '${multi.length} selected — tap items on the page to choose',
             ),
           ),
         chip(
@@ -3947,7 +3947,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
       // 'position' (default): exact X/Y/W/H (120 ya 25mm, Enter).
       _ =>
         selected == null
-            ? [_hintItem(context, 'Pehle page par koi cheez select karein')]
+            ? [_hintItem(context, 'Select something on the page first')]
             : [
                 for (final (label, field, value) in [
                   ('X', 'x', selected.x),
@@ -3977,7 +3977,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                   ),
                   const SizedBox(width: 8),
                 ],
-                const Text('120 ya 25mm likh kar Enter'),
+                const Text('Write 120 or 25mm and press Enter'),
               ],
     };
   }
@@ -4004,17 +4004,14 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         !textTypes.contains(selected.type) ||
         _isLocked(selected)) {
       return [
-        _hintItem(
-          context,
-          'Pehle page par koi text / headline box select karein',
-        ),
+        _hintItem(context, 'Select a text / headline box on the page first'),
       ];
     }
     final e = selected;
     if (subTool == null && _toolLevel == 1) {
       return [
         _subToolChip('textStyle', 'Text Style', Icons.text_fields),
-        _subToolChip('colourGroup', 'Rang', Icons.palette_outlined),
+        _subToolChip('colourGroup', 'Colour', Icons.palette_outlined),
         _subToolChip('frameGroup', 'Border/Effects', Icons.border_all_outlined),
       ];
     }
@@ -4216,7 +4213,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         const SizedBox(width: 6),
         Text('Size ${e.fontSize.toStringAsFixed(1)}'),
         IconButton(
-          tooltip: 'Size chhota',
+          tooltip: 'Size smaller',
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.remove_circle_outline),
           onPressed: () =>
@@ -4240,7 +4237,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
           ),
         ),
         IconButton(
-          tooltip: 'Size bara',
+          tooltip: 'Size larger',
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.add_circle_outline),
           onPressed: () =>
@@ -4805,7 +4802,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                             ),
                             SizedBox(width: 4),
                             Text(
-                              'Photo hilayein',
+                              'Move photo',
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -5269,7 +5266,7 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Text(
-                        e.text.isEmpty ? 'Photo lagayein' : e.text,
+                        e.text.isEmpty ? 'Add photo' : e.text,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         textAlign: TextAlign.center,

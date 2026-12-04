@@ -84,7 +84,7 @@ const List<_Template> _templates = [
     description:
         'Full broadsheet 381×578 mm front page: top-right masthead, '
         'huge lead headline, 8 dense columns, photos, ad box and '
-        'baqia tags. Sab elements editable hain.',
+        'continuation tags. All elements are editable.',
     columns: 8,
     a3: true,
     preset: PageSizes.broadsheet,
@@ -130,7 +130,7 @@ const List<_Template> _templates = [
     description:
         'Reference-style A3 front page: top news strip, big top-right '
         'masthead, huge lead headline, left photo, dense columns, ad and '
-        'prayer-times boxes, baqia tags. Sab elements editable hain.',
+        'prayer-times boxes, continuation tags. All elements are editable.',
     columns: 6,
     a3: true,
     landscape: false,
@@ -144,8 +144,8 @@ const List<_Template> _templates = [
     name: 'Front Page — Black Masthead',
     description:
         'Black masthead top-right, huge black-bar lead headline, outline '
-        'Nastaliq headline, dense columns, yellow highlight boxes aur '
-        'photos. Original Nigraan branding, sab editable.',
+        'Nastaliq headline, dense columns, yellow highlight boxes and '
+        'photos. Original Nigraan branding, all editable.',
     columns: 6,
     a3: true,
     landscape: false,
@@ -159,7 +159,7 @@ const List<_Template> _templates = [
     name: 'Traditional Urdu',
     description:
         'Classic Urdu front page: top-right masthead, huge lead headline, '
-        '6 dense columns, photos, ad box and baqia tags.',
+        '6 dense columns, photos, ad box and continuation tags.',
     columns: 6,
     a3: true,
     landscape: false,
@@ -187,7 +187,7 @@ const List<_Template> _templates = [
     name: 'Breaking News',
     description:
         'Urgent red banner, oversized headline, dense updates, '
-        'photo and baqia strip.',
+        'photo and continuation strip.',
     columns: 5,
     a3: true,
     landscape: false,
@@ -252,7 +252,7 @@ const List<_Template> _templates = [
   _Template(
     name: 'Editorial',
     description:
-        'Editorial and baqia page: 6 full text columns with numbered '
+        'Editorial and continuation page: 6 full text columns with numbered '
         'continued-story tags.',
     columns: 6,
     a3: true,
@@ -309,8 +309,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         builder: (context) => AlertDialog(
           title: Text('Apply "${t.name}"?'),
           content: const Text(
-            'Page 1 ka maujooda layout is template se replace ho jayega. '
-            'Baaki pages waisay hi rahenge.',
+            'The current Page 1 layout will be replaced by this template. '
+            'Other pages will stay as they are.',
           ),
           actions: [
             TextButton(
@@ -338,7 +338,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     });
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('"${t.name}" template lag gaya')));
+        .showSnackBar(SnackBar(content: Text('"${t.name}" template applied')));
     try {
       await Navigator.of(context).push(
         MaterialPageRoute(
@@ -354,11 +354,11 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Template ka naam badlein'),
+        title: const Text('Rename template'),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Naya naam'),
+          decoration: const InputDecoration(labelText: 'New name'),
           onSubmitted: (v) => Navigator.pop(context, v),
         ),
         actions: [
@@ -382,8 +382,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('"${t.name}" delete karein?'),
-        content: const Text('Ye template hamesha ke liye delete ho jayega.'),
+        title: Text('Delete "${t.name}"?'),
+        content: const Text('This template will be permanently deleted.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -410,7 +410,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
           (t) => _Template(
             name: t.name,
             description: t.description.isEmpty
-                ? 'Remote template (bina build update)'
+                ? 'Remote template (updates without a build)'
                 : t.description,
             columns: t.columns,
             a3: t.a3,
@@ -1849,8 +1849,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         builder: (context) => AlertDialog(
           title: Text('Apply "${t.name}"?'),
           content: const Text(
-            'Page 1 ka maujooda layout is template se replace ho jayega. '
-            'Baaki pages waisay hi rahenge.',
+            'The current Page 1 layout will be replaced by this template. '
+            'Other pages will stay as they are.',
           ),
           actions: [
             TextButton(
@@ -1878,7 +1878,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
     });
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text('"${t.name}" template lag gaya')));
+        .showSnackBar(SnackBar(content: Text('"${t.name}" template applied')));
     try {
       await Navigator.of(context).push(
         MaterialPageRoute(
@@ -1896,7 +1896,7 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
         title: const Text('Templates'),
         actions: [
           IconButton(
-            tooltip: 'Current design template save karein',
+            tooltip: 'Save current design as template',
             onPressed: _saveCurrentAsTemplate,
             icon: const Icon(Icons.bookmark_add_outlined),
           ),
@@ -1927,8 +1927,8 @@ class _TemplatesScreenState extends State<TemplatesScreen> {
             const Padding(
               padding: EdgeInsets.fromLTRB(16, 4, 16, 10),
               child: Text(
-                'Abhi koi apna template save nahi. Design bana kar '
-                '"Save current design" dabayein.',
+                'No saved templates yet. Create a design and tap '
+                '"Save current design".',
               ),
             )
           else

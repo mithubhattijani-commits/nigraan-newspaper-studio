@@ -82,9 +82,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Photo pick nahi ho saki: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not pick photo: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -153,14 +152,13 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
       );
       project.touch();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Photo "${page.name}" par add ho gayi.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('Photo added to "${page.name}".')));
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Photo add nahi ho saki: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Could not add photo: $e')));
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -208,8 +206,8 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
               child: const Padding(
                 padding: EdgeInsets.all(12),
                 child: Text(
-                  'Koi project open nahi — photo edit preview ho sakta hai, '
-                  'lekin page par add karne ke liye pehle project kholen.',
+                  'No project is open — you can preview photo edits, '
+                  'but open a project first to add it to a page.',
                 ),
               ),
             ),
@@ -230,7 +228,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                             color: theme.colorScheme.outline,
                           ),
                           const SizedBox(height: 8),
-                          const Text('Gallery ya camera se photo chunen'),
+                          const Text('Choose a photo from gallery or camera'),
                         ],
                       ),
                     )
@@ -245,7 +243,7 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                               File(_imagePath!),
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) => const Center(
-                                child: Text('Photo load nahi ho saki'),
+                                child: Text('Could not load photo'),
                               ),
                             ),
                           ),
@@ -364,12 +362,12 @@ class _PhotoStudioScreenState extends State<PhotoStudioScreen> {
                 ? null
                 : _addToPage,
             icon: const Icon(Icons.add_photo_alternate_outlined),
-            label: const Text('Page par add karen'),
+            label: const Text('Add to page'),
           ),
           const SizedBox(height: 12),
           Text(
-            'Note: photo app storage mein copy ho jati hai; adjustments '
-            'non-destructive hain aur PDF export mein apply hote hain.',
+            'Note: the photo is copied into app storage; adjustments '
+            'are non-destructive and apply in PDF export.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.outline,
             ),

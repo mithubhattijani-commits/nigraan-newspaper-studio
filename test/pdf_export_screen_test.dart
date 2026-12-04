@@ -25,7 +25,7 @@ void main() {
     );
     expect(auto.selected, isTrue);
     expect(custom.selected, isFalse);
-    expect(find.textContaining('mukhtalif hain'), findsOneWidget);
+    expect(find.textContaining('Page sizes are different'), findsOneWidget);
   });
 
   testWidgets('same custom size pages default to Custom', (tester) async {

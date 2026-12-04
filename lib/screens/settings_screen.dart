@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/app_strings.dart';
 import '../models/branding_settings.dart';
 import '../models/project.dart';
 import '../services/project_storage.dart';
@@ -22,17 +23,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   static const _fields = <(String, String, String, bool)>[
     // key, label, hint, rtl
-    ('newspaperName', 'Akhbar ka naam (Urdu)', 'روزنامہ نگراں', true),
+    ('newspaperName', 'Newspaper name (Urdu)', 'روزنامہ نگراں', true),
     ('newspaperNameEn', 'Newspaper name (English)', 'Roznama Nigraan', false),
     ('tagline', 'Tagline', 'عوام کی آواز', true),
     ('publisher', 'Publisher', 'Nigraan TV', false),
-    ('editor', 'Editor', 'Editor ka naam', false),
+    ('editor', 'Editor', 'Editor name', false),
     ('contact', 'Contact', 'Phone / WhatsApp', false),
     ('website', 'Website', 'nigraantv.xyz', false),
-    ('edition', 'Edition', 'Masalan: Lahore / Karachi', false),
-    ('date', 'Date (YYYY-MM-DD, khali = aaj)', '2026-12-03', false),
-    ('issueNumber', 'Issue / Shumara number', 'Masalan: 123', false),
-    ('price', 'Price / Qeemat', 'Masalan: Rs 30', false),
+    ('edition', 'Edition', 'e.g. Lahore / Karachi', false),
+    ('date', 'Date (YYYY-MM-DD, empty = today)', '2026-12-03', false),
+    ('issueNumber', 'Issue number', 'e.g. 123', false),
+    ('price', 'Price', 'e.g. Rs 30', false),
   ];
 
   @override
@@ -80,7 +81,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Save nahi ho saka: $e')));
+            .showSnackBar(SnackBar(content: Text('Could not save: $e')));
       }
       return;
     } finally {
@@ -91,8 +92,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       SnackBar(
         content: Text(
           applyToProject && widget.project != null
-              ? 'Branding save ho gayi aur current project par lag gayi.'
-              : 'Branding save ho gayi. Naye projects par lage gi.',
+              ? 'Branding saved and applied to the current project.'
+              : 'Branding saved. It will apply to new projects.',
         ),
       ),
     );
@@ -107,12 +108,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final b = _loading ? BrandingSettings.defaults : _read();
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings / Branding')),
+      appBar: AppBar(title: Text(context.tr('settings'))),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.language),
+                        const SizedBox(width: 12),
+                        Expanded(child: Text(context.tr('language'))),
+                        SegmentedButton<String>(
+                          segments: [
+                            ButtonSegment(
+                              value: 'en',
+                              label: Text(context.tr('english')),
+                            ),
+                            ButtonSegment(
+                              value: 'ur',
+                              label: Text(context.tr('urdu')),
+                            ),
+                          ],
+                          selected: {
+                            Localizations.localeOf(context).languageCode,
+                          },
+                          onSelectionChanged: (v) =>
+                              AppLanguage.set(Locale(v.first)),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 // Live masthead preview
                 Card(
                   child: Padding(
@@ -181,19 +212,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ? null
                         : () => _save(applyToProject: true),
                     icon: const Icon(Icons.newspaper),
-                    label: const Text('Save + Current Project Par Lagao'),
+                    label: const Text('Save + Apply to Current Project'),
                   ),
                 ],
                 const SizedBox(height: 8),
                 TextButton.icon(
                   onPressed: _saving ? null : _reset,
                   icon: const Icon(Icons.restart_alt),
-                  label: const Text('Default (Roznama Nigraan) par wapas'),
+                  label: const Text('Reset to default (Roznama Nigraan)'),
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Note: Yeh settings sirf is phone par save hoti hain '
-                  '(offline). Koi account ya AI key app mein nahi hai.',
+                  'Note: These settings are saved only on this phone '
+                  '(offline). No account or AI key is stored in the app.',
                   style: TextStyle(fontSize: 12),
                 ),
               ],

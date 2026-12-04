@@ -206,12 +206,11 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
     try {
       final bytes = await _buildPdf();
       await Printing.sharePdf(bytes: bytes, filename: _filename);
-      if (mounted) setState(() => _status = 'PDF share sheet khul gayi.');
-      // Kaam ho gaya, ab capped interstitial (fail-soft; share
-      // kabhi block nahi hota).
+      if (mounted) setState(() => _status = 'PDF share sheet opened.');
+      // PDF complete: har dafa interstitial, koi cap nahi.
       UnityAdsService.maybeShowPdfInterstitial();
     } catch (e) {
-      if (mounted) setState(() => _status = 'PDF nahi ban saki: $e');
+      if (mounted) setState(() => _status = 'Could not create PDF: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -228,8 +227,9 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
         format: _format,
         onLayout: (_) => _buildPdf(),
       );
+      UnityAdsService.maybeShowPdfInterstitial();
     } catch (e) {
-      if (mounted) setState(() => _status = 'Print preview nahi khula: $e');
+      if (mounted) setState(() => _status = 'Could not open print preview: $e');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -253,7 +253,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
               child: const Padding(
                 padding: EdgeInsets.all(12),
                 child: Text(
-                  'Koi project open nahi — pehle project kholen, phir PDF export karen.',
+                  'No project is open — open a project first, then export the PDF.',
                 ),
               ),
             )
@@ -271,8 +271,8 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                   ? 'Page: ${project.pages.first.sizeLabel} • '
                         '${project.pages.first.sizeDimensionLabel} • '
                         '${project.pages.first.orientationLabel}'
-                  : 'Pages ke sizes mukhtalif hain — Auto har page ko '
-                        'us ke apne size par export karega.',
+                  : 'Page sizes are different — Auto exports each page '
+                        'at its own size.',
               style: theme.textTheme.bodySmall,
             ),
           ],
@@ -338,9 +338,8 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                   ? 'Custom sheet: '
                         '${PageSizes.formatMm(_customWidthMm!)}×'
                         '${PageSizes.formatMm(_customHeightMm!)} mm'
-                  : 'Har side ${PageSizes.minCustomMm.toInt()}–'
-                        '${PageSizes.maxCustomMm.toInt()} mm ke darmiyan '
-                        'honi chahiye.',
+                  : 'Each side must be ${PageSizes.minCustomMm.toInt()}–'
+                        '${PageSizes.maxCustomMm.toInt()} mm.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: _customValid ? null : theme.colorScheme.error,
               ),
@@ -353,7 +352,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
             onChanged: (v) => setState(() => _pageNumbers = v),
             title: const Text('Page number (footer)'),
             subtitle: const Text(
-              'Har page par sahi number; master footer wale page par double nahi hoga.',
+              'Correct number on every page; no double number with a master footer.',
             ),
             contentPadding: EdgeInsets.zero,
             dense: true,
@@ -361,7 +360,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
           SwitchListTile(
             value: _header,
             onChanged: (v) => setState(() => _header = v),
-            title: const Text('Header (akhbar + date)'),
+            title: const Text('Header (newspaper + date)'),
             contentPadding: EdgeInsets.zero,
             dense: true,
           ),
@@ -369,7 +368,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
             value: _bleed,
             onChanged: (v) => setState(() => _bleed = v),
             title: const Text('Bleed 3 mm'),
-            subtitle: const Text('Press printing ke liye kinare extra.'),
+            subtitle: const Text('Extra edge area for press printing.'),
             contentPadding: EdgeInsets.zero,
             dense: true,
           ),
@@ -377,7 +376,7 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
             value: _cropMarks,
             onChanged: (v) => setState(() => _cropMarks = v),
             title: const Text('Crop marks'),
-            subtitle: const Text('Trim line ke nishan sheet par.'),
+            subtitle: const Text('Trim-line marks on the sheet.'),
             contentPadding: EdgeInsets.zero,
             dense: true,
           ),
@@ -385,14 +384,14 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
           OutlinedButton.icon(
             onPressed: _canExport ? _preview : null,
             icon: const Icon(Icons.preview_outlined),
-            label: const Text('PDF preview dekhen'),
+            label: const Text('Preview PDF'),
           ),
           const SizedBox(height: 12),
           FilledButton.icon(
             onPressed: _canExport ? _share : null,
             icon: const Icon(Icons.share_outlined),
             label: Text(
-              _busy ? 'PDF ban rahi hai…' : 'PDF bana kar share / save karen',
+              _busy ? 'Creating PDF…' : 'Create PDF and share / save',
             ),
           ),
           const SizedBox(height: 12),
@@ -424,15 +423,15 @@ class _PdfExportScreenState extends State<PdfExportScreen> {
                     const SizedBox(height: 8),
                   ],
                   const Text(
-                    '• Ye PDF RGB colour mein banti hai. CMYK chahiye to '
+                    '• This PDF is created in RGB colour. If CMYK is needed, '
                     'printing press / print shop ko PDF convert karni hogi — '
-                    'app CMYK PDF nahi banati.\n'
-                    '• Urdu text sahi shaping ke saath ~300 dpi image '
-                    'ban kar PDF mein jata hai — fonts embed nahi hote '
-                    'aur print shop ko font files nahi chahiyein.\n'
-                    '• Har element apni exact jagah par jata hai — '
-                    'masthead, banner, lines, headlines, text aur edited '
-                    'photos sab shamil hain.',
+                    'the app does not create CMYK PDFs.\n'
+                    '• Urdu text goes into the PDF as a ~300 dpi image with correct shaping '
+                    '— fonts are not embedded '
+                    'and the print shop does not need font files.\n'
+                    '• Every element stays in its exact place — '
+                    'masthead, banner, lines, headlines, text and edited '
+                    'photos are all included.',
                   ),
                 ],
               ),

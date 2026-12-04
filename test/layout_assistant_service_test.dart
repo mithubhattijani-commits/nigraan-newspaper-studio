@@ -127,7 +127,7 @@ void main() {
       );
       expect(longer.bodyHeight, greaterThan(a4.bodyHeight));
       expect(longer.fitsPage, isFalse);
-      expect(longer.warnings.join(), contains('baqia'));
+      expect(longer.warnings.join(), contains('continuation'));
     });
 
     test('photo rect preserves aspect, caption reserved, DPI warned', () {

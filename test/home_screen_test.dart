@@ -5,12 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> _pumpHome(WidgetTester tester) async {
   SharedPreferences.setMockInitialValues({});
-  tester.view.physicalSize = const Size(900, 2200);
+  tester.view.physicalSize = const Size(900, 2600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(const MaterialApp(home: HomeScreen()));
-  // Loading (project list, platform channel) khatam honay dein;
-  // remote/update check test mein fail ho kar defaults par rehta hai.
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 300)),
   );
@@ -19,53 +17,48 @@ Future<void> _pumpHome(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('home par 3 bare numbered steps samne hain', (tester) async {
+  testWidgets('Magic Box home: English, 12 tools in 2-column cards, tabs', (
+    tester,
+  ) async {
     await _pumpHome(tester);
 
-    expect(find.text('Khabar likhein / paste karein'), findsOneWidget);
-    expect(find.text('Photo lagayein'), findsOneWidget);
-    expect(find.text('Page banayein / PDF'), findsOneWidget);
-
-    // Step 1 ke andar Urdu Composing ka chhota option,
-    // Step 3 ke andar seedha PDF ka wazeh rasta.
-    expect(find.text('Urdu Composing se likhein'), findsOneWidget);
-    expect(find.text('Seedha PDF banayein (A3/A4)'), findsOneWidget);
-
-    // Guided: shuru mein Step 1 'Agla step' highlight hai.
-    expect(find.text('Agla step'), findsOneWidget);
-  });
-
-  testWidgets('Mazeed Tools mein baqi saare options hain', (tester) async {
-    await _pumpHome(tester);
-
-    final scrollable = find.byType(Scrollable).first;
-    await tester.scrollUntilVisible(
-      find.text('Mazeed Tools'),
-      200,
-      scrollable: scrollable,
-    );
-    expect(find.text('Mazeed Tools'), findsOneWidget);
-
-    // Koi purana option delete nahi: sab Mazeed Tools mein maujood hain.
+    expect(find.text('Nigraan Newspaper Studio'), findsOneWidget);
+    expect(find.byIcon(Icons.language), findsOneWidget);
+    expect(find.text('Tools'), findsOneWidget);
     for (final label in [
+      'Write News',
+      'Urdu Composing',
+      'Add Photo',
+      'Page Designer',
       'Templates',
       'Headline Style',
-      'Newspaper Cutting',
       'Masthead Maker',
+      'PDF Export',
+      'Newspaper Cutting',
       'Pro Tools',
-      'PDF Banayein',
-      'Auto Layout / Design',
-      'Page Manager',
-      'New Newspaper',
-      'My Projects / Open',
+      'My Projects',
       'Settings',
     ]) {
-      await tester.scrollUntilVisible(
-        find.text(label),
-        200,
-        scrollable: scrollable,
-      );
       expect(find.text(label), findsOneWidget, reason: label);
     }
+    final grid = tester.widget<GridView>(find.byType(GridView).first);
+    final delegate =
+        grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(delegate.crossAxisCount, 2);
+    expect(find.text('Home'), findsOneWidget);
+    expect(find.text('Create'), findsOneWidget);
+    expect(find.text('Projects'), findsOneWidget);
+    expect(find.text('Export'), findsOneWidget);
+  });
+
+  testWidgets('Create tab keeps the 3 guided steps', (tester) async {
+    await _pumpHome(tester);
+    await tester.tap(find.text('Create'));
+    await tester.pump();
+    expect(find.text('Write / paste news'), findsOneWidget);
+    expect(find.text('Add a photo'), findsOneWidget);
+    expect(find.text('Design page / PDF'), findsOneWidget);
+    expect(find.text('Write with Urdu Composing'), findsOneWidget);
+    expect(find.text('Make PDF directly (A3/A4)'), findsOneWidget);
   });
 }

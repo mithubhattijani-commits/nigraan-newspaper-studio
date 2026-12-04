@@ -30,10 +30,10 @@ void main() {
     await tester.pump();
 
     // Drill-in: pehle main tools ki line, Add tap par sub-tools.
-    expect(find.text('Khabar Paste'), findsNothing);
+    expect(find.text('News Paste'), findsNothing);
     await tester.tap(find.text('Add'));
     await tester.pump();
-    await tester.tap(find.text('Khabar Paste'));
+    await tester.tap(find.text('News Paste'));
     await tester.pumpAndSettle();
 
     // All layout choices are offered in the dialog.
@@ -46,7 +46,7 @@ void main() {
       'Single',
       'Double',
       'Multi',
-      'Bina photo',
+      'No photo',
       'Photo box',
     ]) {
       expect(find.text(label), findsOneWidget, reason: label);
@@ -61,7 +61,7 @@ void main() {
     await tester.tap(find.text('Single'));
     await tester.tap(find.text('Photo box'));
     await tester.pump();
-    await tester.tap(find.text('Lagayein'));
+    await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
 
     final elements = project.pages.first.elements;

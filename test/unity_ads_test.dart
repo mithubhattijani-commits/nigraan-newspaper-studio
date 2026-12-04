@@ -20,21 +20,11 @@ void main() {
     });
   });
 
-  group('interstitial cap (max 1 per 2 hours)', () {
-    final now = DateTime(2026, 12, 4, 12);
-
-    test('pehli dafa allowed hai', () {
-      expect(UnityAdsService.interstitialCapAllows(null, now), isTrue);
-    });
-
-    test('2 ghante ke andar blocked hai', () {
-      final last = now.subtract(const Duration(hours: 1, minutes: 59));
-      expect(UnityAdsService.interstitialCapAllows(last, now), isFalse);
-    });
-
-    test('2 ghante ke baad allowed hai', () {
-      final last = now.subtract(const Duration(hours: 2));
-      expect(UnityAdsService.interstitialCapAllows(last, now), isTrue);
+  group('interstitial without frequency cap', () {
+    test('app-open and PDF calls are safe in tests', () {
+      UnityAdsService.showAppOpenInterstitial();
+      UnityAdsService.maybeShowPdfInterstitial();
+      UnityAdsService.maybeShowPdfInterstitial();
     });
   });
 

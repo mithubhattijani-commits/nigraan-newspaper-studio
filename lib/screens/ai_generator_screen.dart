@@ -244,7 +244,7 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
     });
     if (plans.isEmpty && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Pehle article text paste karen.')),
+        const SnackBar(content: Text('Paste the article text first.')),
       );
     }
   }
@@ -308,9 +308,9 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          '${_plans.length} article(s) "${page.name}" par lag gaye.'
-          '${overflowed > 0 ? ' $overflowed story page se bahar ja rahi hai — baqia doosre page par le jayen, text kata nahi gaya.' : ''} '
-          'Editor review ke baghair publish na karen.',
+          '${_plans.length} article(s) applied to "${page.name}".'
+          '${overflowed > 0 ? ' $overflowed story/stories run past the page — move the continuation to another page; no text was cut.' : ''} '
+          'Do not publish without editor review.',
         ),
       ),
     );
@@ -331,12 +331,12 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
             child: const Padding(
               padding: EdgeInsets.all(12),
               child: Text(
-                'Sach ye hai: AI backend abhi connected NAHI hai, aur app '
-                'mein koi API key save nahi hoti. Neeche wala tool sirf '
-                'offline local rules hai — headline = article ki pehli line, '
-                'category = keywords, columns = lambai ke hisaab se. '
-                'Khabar kabhi khud se nahi banai jati; sirf aap ka paste '
-                'kiya hua text istemal hota hai.',
+                'To be clear: the AI backend is NOT connected yet, and no '
+                'API key is saved in the app. The tool below uses only '
+                'offline local rules — headline = first line of the article, '
+                'category = keywords, columns = based on length. '
+                'News is never made up; only the text you paste '
+                'is used.',
               ),
             ),
           ),
@@ -346,10 +346,10 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
             minLines: 6,
             maxLines: 14,
             decoration: const InputDecoration(
-              labelText: 'Articles paste karen',
+              labelText: 'Paste articles',
               hintText:
-                  'Pehli line headline hogi.\nBaaki lines body.\n'
-                  'Do articles ke darmiyan alag line par --- likhen.',
+                  'First line is the headline.\nRemaining lines are the body.\n'
+                  'Put --- on its own line between two articles.',
               border: OutlineInputBorder(),
               alignLabelWithHint: true,
             ),
@@ -358,7 +358,7 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
           FilledButton.icon(
             onPressed: _analyze,
             icon: const Icon(Icons.auto_awesome_outlined),
-            label: const Text('Local layout plan banayen'),
+            label: const Text('Create local layout plan'),
           ),
           if (_plans.isNotEmpty) ...[
             const SizedBox(height: 20),
@@ -409,9 +409,9 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
                         '${_plans[i].suggestion.headlineFontSize.round()}pt '
                         '(${_plans[i].suggestion.headlineLines} line), '
                         'body ~${_plans[i].suggestion.bodyHeight.round()} '
-                        'units uncha'
-                        '${_plans[i].suggestion.photoRect != null ? ', photo ke liye ${_plans[i].suggestion.photoRect!.width.round()}x${_plans[i].suggestion.photoRect!.height.round()} jagah (left side, caption ${_plans[i].suggestion.captionHeight.round()})' : ''}. '
-                        'Text bilkul nahi badla gaya.',
+                        'units tall'
+                        '${_plans[i].suggestion.photoRect != null ? ', photo space ${_plans[i].suggestion.photoRect!.width.round()}x${_plans[i].suggestion.photoRect!.height.round()} (left side, caption ${_plans[i].suggestion.captionHeight.round()})' : ''}. '
+                        'The text was not changed at all.',
                       ),
                       for (final w in _plans[i].warnings)
                         Padding(
@@ -438,8 +438,8 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
               value: _editorApproved,
               onChanged: (v) => setState(() => _editorApproved = v ?? false),
               title: const Text(
-                'Editor approval: main ne har headline aur text parh liya '
-                'hai, ye meri apni khabar hai aur page par lag sakti hai.',
+                'Editor approval: I have read every headline and text; '
+                'this is my own news and it can go on the page.',
               ),
               controlAffinity: ListTileControlAffinity.leading,
               contentPadding: EdgeInsets.zero,
@@ -449,8 +449,8 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
               icon: const Icon(Icons.publish_outlined),
               label: Text(
                 project == null
-                    ? 'Project open nahi — apply nahi ho sakta'
-                    : 'Page par apply karen',
+                    ? 'No project open — cannot apply'
+                    : 'Apply to page',
               ),
             ),
           ],
@@ -464,12 +464,12 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
             controller: _backendUrl,
             keyboardType: TextInputType.url,
             decoration: const InputDecoration(
-              labelText: 'Backend URL (sirf URL — key yahan kabhi nahi)',
+              labelText: 'Backend URL (URL only — never a key here)',
               hintText: 'https://your-server.example/ai',
               border: OutlineInputBorder(),
               helperText:
-                  'API key app mein store nahi hoti. Agar kabhi AI lagay to '
-                  'key sirf aap ke server par rahegi.',
+                  'The API key is not stored in the app. If AI is added later, '
+                  'the key will stay only on your server.',
             ),
           ),
           const SizedBox(height: 12),
@@ -478,8 +478,8 @@ class _AiGeneratorScreenState extends State<AiGeneratorScreen> {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text(
-                    'AI backend connected nahi hai — ye field abhi sirf '
-                    'config ke liye hai, koi request nahi bheji gayi.',
+                    'The AI backend is not connected — this field is only for '
+                    'configuration; no request was sent.',
                   ),
                 ),
               );

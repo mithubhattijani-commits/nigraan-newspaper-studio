@@ -86,7 +86,7 @@ abstract final class UpdateService {
     if (info == null) {
       if (manual && context.mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('App up to date hai.')));
+            .showSnackBar(const SnackBar(content: Text('The app is up to date.')));
       }
       return;
     }
@@ -99,7 +99,7 @@ abstract final class UpdateService {
         child: AlertDialog(
           title: const Text('Update Available'),
           content: Text(
-            'Nigraan Newspaper Studio ${info.versionName} available hai.'
+            'Nigraan Newspaper Studio ${info.versionName} is available.'
             '${info.notes.isEmpty ? '' : '\n\n${info.notes}'}',
           ),
           actions: [
