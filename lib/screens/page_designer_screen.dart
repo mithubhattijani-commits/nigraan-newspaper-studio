@@ -105,7 +105,11 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   String? _activeSubTool;
   int _toolLevel = 0;
 
+  /// Upar-left hamburger (3 lines) se khulne wala parda-menu.
+  bool _menuOpen = false;
+
   void _openTool(String id) {
+    _menuOpen = false;
     _activeTool = id;
     _activeSubTool = null;
     _toolLevel = 1;
@@ -2588,12 +2592,25 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
     // Android back drill-in mein ek step wapas le jata hai;
     // main tools (level 0) par normal pop.
     return PopScope(
-      canPop: _toolLevel == 0,
+      canPop: _toolLevel == 0 && !_menuOpen,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) setState(_toolBack);
+        if (!didPop) {
+          setState(() {
+            if (_menuOpen) {
+              _menuOpen = false;
+            } else {
+              _toolBack();
+            }
+          });
+        }
       },
       child: Scaffold(
         appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'Menu',
+            onPressed: () => setState(() => _menuOpen = !_menuOpen),
+            icon: const Icon(Icons.menu),
+          ),
           title: const Text('Page Designer'),
           actions: [
             IconButton(
@@ -2634,16 +2651,106 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         ),
         // Bara preview upar, neeche sirf EK drill-in line:
         // main tools -> sub-tools -> features, usi line mein.
-        body: Column(
+        body: Stack(
           children: [
-            Expanded(
-              child: Container(
-                color: scheme.surfaceContainerHighest,
-                child: _buildCanvasArea(context),
-              ),
+            Column(
+              children: [
+                Expanded(
+                  child: Container(
+                    color: scheme.surfaceContainerHighest,
+                    child: _buildCanvasArea(context),
+                  ),
+                ),
+                _buildBottomLine(context, selected),
+              ],
             ),
-            _buildBottomLine(context, selected),
+            if (_menuOpen)
+              Positioned(
+                top: 0,
+                left: 0,
+                bottom: 64,
+                width: 76,
+                child: _buildCurtainMenu(context),
+              ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Hamburger tap par Photoshop/InPage jaisi bareek lambi toolbar
+  /// left side par khulti hai; saare tools us ke andar ek vertical
+  /// line mein hain. Tool tap karne par toolbar band ho jati hai aur
+  /// us tool ke options neeche ek line mein aa jate hain.
+  Widget _buildCurtainMenu(BuildContext context) {
+    const tools = <(String, IconData, String)>[
+      ('add', Icons.add_box_outlined, 'Add'),
+      ('font', Icons.text_fields, 'Font'),
+      ('photo', Icons.crop, 'Photo'),
+      ('shape', Icons.category_outlined, 'Shape'),
+      ('layout', Icons.dashboard_customize_outlined, 'Layout'),
+      ('page', Icons.description_outlined, 'Page'),
+      ('edit', Icons.edit_outlined, 'Edit'),
+    ];
+    return Material(
+      color: _jaaniTint,
+      elevation: 8,
+      borderRadius: const BorderRadius.horizontal(right: Radius.circular(16)),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: const BorderRadius.horizontal(
+            right: Radius.circular(16),
+          ),
+          border: Border.all(color: _jaaniGold, width: 1.2),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: SingleChildScrollView(
+          child: Column(
+            children: [
+              for (final (id, icon, label) in tools)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => setState(() => _openTool(id)),
+                    child: Container(
+                      width: 64,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        color: _activeTool == id && _toolLevel > 0
+                            ? _jaaniGreen
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: _jaaniGold),
+                      ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 24,
+                            color: _activeTool == id && _toolLevel > 0
+                                ? _jaaniGold
+                                : _jaaniGreen,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: _activeTool == id && _toolLevel > 0
+                                  ? Colors.white
+                                  : _jaaniGreen,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -2656,6 +2763,14 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
   /// Tick aur Cross dono ek step wapas le jate hain.
   Widget _buildBottomLine(BuildContext context, PageElement? selected) {
     final scheme = Theme.of(context).colorScheme;
+    void back() => setState(() {
+      if (_menuOpen) {
+        _menuOpen = false;
+      } else {
+        _toolBack();
+      }
+    });
+    final canBack = _menuOpen || _toolLevel > 0;
     return Material(
       color: scheme.surfaceContainerLow,
       elevation: 2,
@@ -2667,42 +2782,46 @@ class _PageDesignerScreenState extends State<PageDesignerScreen> {
         top: false,
         child: SizedBox(
           height: 64,
-          child: _toolLevel == 0
-              ? _buildMainToolsRow(context)
-              : Row(
-                  children: [
-                    const SizedBox(width: 6),
-                    IconButton(
-                      tooltip: 'Tick — one step back',
-                      onPressed: () => setState(_toolBack),
-                      style: IconButton.styleFrom(
-                        backgroundColor: _jaaniGreen,
-                        foregroundColor: _jaaniGold,
-                        side: const BorderSide(color: _jaaniGold),
-                      ),
-                      icon: const Icon(Icons.check),
-                    ),
-                    IconButton(
-                      tooltip: 'Cross — one step back',
-                      onPressed: () => setState(_toolBack),
-                      style: IconButton.styleFrom(
-                        backgroundColor: _jaaniTint,
-                        foregroundColor: _jaaniGreen,
-                        side: const BorderSide(color: _jaaniGold),
-                      ),
-                      icon: const Icon(Icons.close),
-                    ),
-                    Expanded(
-                      child: SingleChildScrollView(
+          child: Row(
+            children: [
+              const SizedBox(width: 6),
+              // Neeche left Cross.
+              IconButton(
+                tooltip: 'Cross — one step back',
+                onPressed: canBack ? back : null,
+                style: IconButton.styleFrom(
+                  backgroundColor: _jaaniTint,
+                  foregroundColor: _jaaniGreen,
+                  side: const BorderSide(color: _jaaniGold),
+                ),
+                icon: const Icon(Icons.close),
+              ),
+              // Options ek hi line mein, left/right swipe.
+              Expanded(
+                child: _toolLevel == 0
+                    ? _buildMainToolsRow(context)
+                    : SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 4),
                         child: Row(
                           children: _buildLineItems(context, selected),
                         ),
                       ),
-                    ),
-                  ],
+              ),
+              // Neeche right Tick.
+              IconButton(
+                tooltip: 'Tick — one step back',
+                onPressed: canBack ? back : null,
+                style: IconButton.styleFrom(
+                  backgroundColor: _jaaniGreen,
+                  foregroundColor: _jaaniGold,
+                  side: const BorderSide(color: _jaaniGold),
                 ),
+                icon: const Icon(Icons.check),
+              ),
+              const SizedBox(width: 6),
+            ],
+          ),
         ),
       ),
     );

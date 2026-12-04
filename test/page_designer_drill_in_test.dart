@@ -74,8 +74,25 @@ void main() {
       expect(find.text(label), findsOneWidget, reason: label);
     }
     expect(find.text('News Paste'), findsNothing);
-    expect(find.byIcon(Icons.check), findsNothing);
-    expect(find.byIcon(Icons.close), findsNothing);
+    // Neeche left Cross, right Tick hamesha nazar aate hain.
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.byTooltip('Cross — one step back')).dx,
+      lessThan(tester.getTopLeft(find.byTooltip('Tick — one step back')).dx),
+    );
+    // Upar-left hamburger (3 lines) se side toolbar khulti hai:
+    // saare tools bareek lambi patti mein ek vertical line mein.
+    expect(find.byIcon(Icons.menu), findsOneWidget);
+    await tester.tap(find.byTooltip('Menu'));
+    await tester.pump();
+    expect(find.text('Layout'), findsNWidgets(2)); // toolbar + bottom line
+    // Toolbar se Layout tap: toolbar band, options neeche ek line mein.
+    await tester.tap(find.text('Layout').first);
+    await tester.pump();
+    expect(find.text('Layout'), findsNothing);
+    await tapTick(tester);
+    expect(find.text('Add'), findsOneWidget);
 
     // Page tap -> merged groups usi line mein, main tools gayab.
     // Size/Preset alag nahi, Page setup ke andar merged hain;
